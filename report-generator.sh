@@ -1,4 +1,3 @@
-
 #!/bin/bash
 # =============================================================================
 # report-generator.sh - Gerador de relatórios de backup

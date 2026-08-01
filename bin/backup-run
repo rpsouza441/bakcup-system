@@ -1,0 +1,140 @@
+#!/bin/bash
+# =============================================================================
+# backup-run - V3 stable entry point (Phase 1: Foundation Runner and State)
+# =============================================================================
+#
+# Phase 1 scope: prove the runner/state/logging/finalizer contract end-to-end
+# using a small fixture pipeline (tests/fixtures/modules). No production
+# backup behavior (Docker, rsync, OneDrive, email) is implemented here -
+# that lands in later phases per .planning/ROADMAP.md.
+#
+# Exit codes: 0 = SUCCESS/WARNING, 1 = FAILED, 2 = could not start (lock held,
+# missing dependency, etc).
+# =============================================================================
+
+set -uo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+# SC1091 is suppressed below because the library paths are built from
+# $SCRIPT_DIR at runtime and cannot be resolved statically by the linter.
+# Each library is linted directly as its own input instead (see README).
+# shellcheck disable=SC1091
+source "${SCRIPT_DIR}/lib/reason-codes.sh"
+# shellcheck disable=SC1091
+source "${SCRIPT_DIR}/lib/logging.sh"
+# shellcheck disable=SC1091
+source "${SCRIPT_DIR}/lib/state.sh"
+# shellcheck disable=SC1091
+source "${SCRIPT_DIR}/lib/runner.sh"
+
+# -----------------------------------------------------------------------------
+# require_cmd NAME
+# -----------------------------------------------------------------------------
+require_cmd() {
+    local cmd="$1"
+    if ! command -v "$cmd" >/dev/null 2>&1; then
+        echo "backup-run: required command not found: $cmd" >&2
+        return 1
+    fi
+}
+
+for cmd in jq flock bash; do
+    require_cmd "$cmd" || exit 2
+done
+
+# -----------------------------------------------------------------------------
+# Runtime dirs and lock (D-20/D-21 groundwork: flock on FD, no PID-file)
+# -----------------------------------------------------------------------------
+BACKUP_RUNTIME_DIR="${BACKUP_RUNTIME_DIR:-/run/backup-system}"
+mkdir -p "$BACKUP_RUNTIME_DIR"
+
+LOCK_FILE="${BACKUP_RUNTIME_DIR}/backup.lock"
+exec 9>"$LOCK_FILE"
+if ! flock -n 9; then
+    echo "backup-run: another run already holds the lock ($LOCK_FILE)" >&2
+    exit 2
+fi
+
+# -----------------------------------------------------------------------------
+# Initialize run state and logging
+# -----------------------------------------------------------------------------
+state_init_run "${1:-}"
+RUN_ID="$BACKUP_RUN_ID"
+log_init_run "$RUN_ID"
+
+log_orchestrator INFO RUN_LOCK_HELD "Lock acquired, starting run $RUN_ID"
+echo "backup-run: starting run $RUN_ID"
+
+# -----------------------------------------------------------------------------
+# Pipeline (Phase 4) - see 04-PLAN.md section 4.1.
+#
+# preflight
+# storage        --depends preflight
+# smart          --depends preflight        informational, excluded from aggregates
+# cleanup-pre    --depends storage
+# docker-stop    --depends storage
+# rsync          --depends docker-stop cleanup-pre
+# docker-restore --depends rsync            containers back up before compression
+# archive        --depends docker-restore
+# onedrive       --depends archive
+# retention      --depends archive
+# docker-start   --finalizer                the guarantee, for every exit path
+# report         --finalizer                placeholder until Phase 5
+#
+# The downtime window covers the snapshot only. docker-restore brings containers
+# back as soon as rsync returns, so compression and a possibly multi-hour upload
+# run with services live - V2 kept them stopped throughout and then let a TAR
+# timeout prevent the restart entirely.
+#
+# docker-start stays registered as a finalizer, so containers come back even
+# when something above fails, is signalled, or times out. Registering restore
+# twice is safe because bin/docker-recover is idempotent.
+#
+# retention depends on archive rather than onedrive, so local space is still
+# reclaimed when the cloud is unreachable.
+#
+# smart is excluded from every aggregate: a failing-disk alert must be reported
+# without degrading a status that means "the backup is usable".
+# -----------------------------------------------------------------------------
+MODULES_DIR="${SCRIPT_DIR}/modules"
+FIXTURES_DIR="${FIXTURES_DIR:-${SCRIPT_DIR}/tests/fixtures/modules}"
+
+# Overridable so tests can drive an upstream failure through the real pipeline
+# and prove the containers still come back.
+SNAPSHOT_SCRIPT="${SNAPSHOT_SCRIPT:-${MODULES_DIR}/rsync.sh}"
+
+register_module preflight --script "${MODULES_DIR}/preflight.sh"
+register_module storage --depends preflight --script "${MODULES_DIR}/storage.sh"
+register_module smart --depends preflight --dimension none \
+    --script "${MODULES_DIR}/smart.sh"
+register_module cleanup-pre --depends storage --script "${MODULES_DIR}/cleanup-pre.sh"
+register_module docker-stop --depends storage --dimension docker \
+    --script "${MODULES_DIR}/docker-stop.sh"
+register_module rsync --depends "docker-stop cleanup-pre" --script "$SNAPSHOT_SCRIPT"
+register_module docker-restore --depends rsync --dimension docker \
+    --script "${MODULES_DIR}/docker-restore.sh"
+register_module archive --depends docker-restore --dimension archive \
+    --script "${MODULES_DIR}/archive.sh"
+register_module onedrive --depends archive --dimension cloud \
+    --script "${MODULES_DIR}/onedrive.sh"
+register_module retention --depends archive --dimension cloud \
+    --script "${MODULES_DIR}/retention.sh"
+register_module docker-start --finalizer --dimension docker \
+    --script "${MODULES_DIR}/docker-start.sh"
+# Registered after docker-start so that on a signal the containers are restored
+# first and only then is a report attempted (PLANO section 10). Dimension none:
+# whether the mail got out says nothing about whether the backup is usable.
+register_module email --finalizer --dimension none \
+    --script "${MODULES_DIR}/email.sh"
+
+OVERALL_STATUS=$(run_pipeline)
+
+log_orchestrator INFO RUN_FINISH "Run $RUN_ID finished with status $OVERALL_STATUS"
+echo "backup-run: run $RUN_ID finished with status $OVERALL_STATUS"
+echo "backup-run: result.json -> $(state_result_file)"
+
+case "$OVERALL_STATUS" in
+    SUCCESS|WARNING) exit 0 ;;
+    *) exit 1 ;;
+esac

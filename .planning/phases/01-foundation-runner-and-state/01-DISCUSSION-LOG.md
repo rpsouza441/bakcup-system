@@ -79,3 +79,47 @@
 ## Deferred Ideas
 
 - Per-container or per-stack stop, backup, and restart sequencing with explicit source/volume mappings; defer to future `STACK-01` work.
+
+
+---
+
+## Implementation Tooling and Structure (2026-07-21)
+
+| Decision | Alternatives considered | Selected |
+|----------|-------------------------|----------|
+| JSON tooling | `jq` (external dep); pure Bash heredoc/printf | `jq` as required V3 dependency |
+| Test framework | Bats-core; ad-hoc shell scripts | Bats-core |
+| Lock mechanism | PID-file (current V2); `flock` on FD | `flock` on FD (kernel-released) |
+| Module registry | Inline in entry point; declarative config file; directory convention with metadata | Inline registration in `bin/backup-run` |
+| Atomic JSON write | `jq` to temp + `mv` rename; in-place write; append-only log | `jq` to `.tmp.$$` then `mv -f` |
+
+**User's choice:** All five points confirmed as proposed. No additional constraints raised.
+
+**Details:**
+
+- **jq**: Required dependency, validated in preflight. Enables reliable read-modify-write of `result.json`.
+- **Bats-core**: Standard Bash test framework with TAP output and setup/teardown. WSL-compatible. Installed as submodule or system package.
+- **flock**: `exec 9>/run/backup-system/backup.lock; flock -n 9` — auto-released on process death, no stale PID-file risk.
+- **Inline registry**: Pipeline declared in `bin/backup-run` with `register_module` calls specifying `--depends` and `--finalizer` flags. Single source of truth.
+- **Atomic write**: `state_write()` pipes through `jq` to a temp file, then `mv -f` for atomic rename on same filesystem.
+
+**Repo structure confirmed:**
+
+```
+bin/backup-run
+lib/state.sh
+lib/logging.sh
+lib/runner.sh
+lib/common.sh          (existing V2, kept for compat)
+modules/               (empty in Phase 1, stubs in tests)
+tests/
+  test_helper/
+  runner.bats
+  state.bats
+  logging.bats
+  integration.bats
+```
+
+---
+
+*Discussion complete. Ready for plan creation.*

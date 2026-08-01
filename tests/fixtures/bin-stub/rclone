@@ -1,0 +1,193 @@
+#!/bin/bash
+# =============================================================================
+# Stub: rclone - copyto / lsjson / moveto / delete / lsf / about
+# =============================================================================
+#
+# Backs remote paths onto a real directory tree at $STUB_RCLONE_ROOT, so
+# promotion and retention operate on something observable. A remote path like
+# `onedrive:SERVER-BACKUP/x.tar.gz` maps to `$STUB_RCLONE_ROOT/SERVER-BACKUP/x.tar.gz`.
+#
+# Knobs:
+#   STUB_RCLONE_ROOT          required; the fake remote's storage
+#   STUB_RCLONE_UNREACHABLE   1 makes every call fail like a dead remote
+#   STUB_RCLONE_COPY_FAIL     1 makes copyto fail
+#   STUB_RCLONE_COPY_HANG     seconds copyto sleeps, to exercise the ceiling
+#   STUB_RCLONE_TRUNCATE      1 makes copyto write a short file, to exercise
+#                             the size-mismatch path without corrupting anything
+#   STUB_RCLONE_MOVETO_FAIL   1 makes promotion fail after verification passed
+#   STUB_RCLONE_HASH_TYPE     hash name reported by lsjson (default QuickXorHash)
+#   STUB_RCLONE_EMIT_TOKEN    1 prints a URL with a token, to prove redaction
+#   STUB_CALL_LOG             appended with each invocation, in order
+# =============================================================================
+set -uo pipefail
+
+ROOT="${STUB_RCLONE_ROOT:?rclone stub requires STUB_RCLONE_ROOT}"
+
+[ -n "${STUB_CALL_LOG:-}" ] && printf 'rclone %s\n' "$*" >> "$STUB_CALL_LOG"
+
+if [ "${STUB_RCLONE_EMIT_TOKEN:-0}" = "1" ]; then
+    echo "NOTICE: uploading via https://graph.microsoft.com/upload?sig=SECRETSIGNATURE&token=SECRETTOKEN"
+fi
+
+if [ "${STUB_RCLONE_UNREACHABLE:-0}" = "1" ]; then
+    echo "ERROR : failed to get token: connection refused" >&2
+    exit 1
+fi
+
+# Strips the remote prefix (everything up to and including the first colon).
+remote_to_path() {
+    local ref="$1"
+    printf '%s/%s\n' "$ROOT" "${ref#*:}"
+}
+
+is_remote() {
+    [[ "$1" == *:* ]]
+}
+
+resolve() {
+    if is_remote "$1"; then
+        remote_to_path "$1"
+    else
+        printf '%s\n' "$1"
+    fi
+}
+
+COMMAND="${1:-}"
+shift || true
+
+# Drop the flags the real code passes; none change stub behaviour.
+declare -a ARGS=()
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --config|--contimeout|--timeout|--retries|--low-level-retries|--stats|--stats-log-level|--log-level)
+            shift 2
+            ;;
+        --hash|--json|-v|--verbose)
+            shift
+            ;;
+        --*)
+            shift
+            ;;
+        *)
+            ARGS+=("$1")
+            shift
+            ;;
+    esac
+done
+
+case "$COMMAND" in
+    about|lsd)
+        echo "Total: 1 TiB"
+        exit 0
+        ;;
+
+    copyto)
+        src=$(resolve "${ARGS[0]}")
+        dst=$(resolve "${ARGS[1]}")
+
+        if [ -n "${STUB_RCLONE_COPY_HANG:-}" ]; then
+            sleep "$STUB_RCLONE_COPY_HANG"
+        fi
+
+        if [ "${STUB_RCLONE_COPY_FAIL:-0}" = "1" ]; then
+            echo "ERROR : ${ARGS[0]}: Failed to copy: quota exceeded" >&2
+            exit 1
+        fi
+
+        mkdir -p "$(dirname "$dst")"
+        if [ "${STUB_RCLONE_TRUNCATE:-0}" = "1" ]; then
+            head -c 10 "$src" > "$dst" 2>/dev/null || : > "$dst"
+        else
+            cp "$src" "$dst"
+        fi
+        exit 0
+        ;;
+
+    moveto)
+        src=$(resolve "${ARGS[0]}")
+        dst=$(resolve "${ARGS[1]}")
+
+        if [ "${STUB_RCLONE_MOVETO_FAIL:-0}" = "1" ]; then
+            echo "ERROR : ${ARGS[0]}: Failed to move: server error" >&2
+            exit 1
+        fi
+
+        if [ ! -e "$src" ]; then
+            echo "ERROR : ${ARGS[0]}: object not found" >&2
+            exit 1
+        fi
+
+        mkdir -p "$(dirname "$dst")"
+        mv -f "$src" "$dst"
+        exit 0
+        ;;
+
+    lsjson)
+        target=$(resolve "${ARGS[0]}")
+        hash_type="${STUB_RCLONE_HASH_TYPE:-QuickXorHash}"
+
+        if [ -f "$target" ]; then
+            size=$(stat -c%s "$target")
+            mtime=$(date -u -r "$target" +"%Y-%m-%dT%H:%M:%S.000000000Z")
+            # A stand-in hash, deterministic from content. The code under test
+            # must record whatever it is told rather than assume an algorithm.
+            hash=$(sha1sum "$target" | awk '{print $1}')
+            printf '[{"Path":"%s","Name":"%s","Size":%s,"ModTime":"%s","IsDir":false,"Hashes":{"%s":"%s"}}]\n' \
+                "$(basename "$target")" "$(basename "$target")" "$size" "$mtime" \
+                "$hash_type" "$hash"
+            exit 0
+        fi
+
+        if [ -d "$target" ]; then
+            printf '['
+            first=1
+            for f in "$target"/*; do
+                [ -e "$f" ] || continue
+                [ -d "$f" ] && continue
+                [ "$first" = "0" ] && printf ','
+                first=0
+                size=$(stat -c%s "$f")
+                mtime=$(date -u -r "$f" +"%Y-%m-%dT%H:%M:%S.000000000Z")
+                printf '{"Path":"%s","Name":"%s","Size":%s,"ModTime":"%s","IsDir":false}' \
+                    "$(basename "$f")" "$(basename "$f")" "$size" "$mtime"
+            done
+            printf ']\n'
+            exit 0
+        fi
+
+        echo "ERROR : directory not found" >&2
+        exit 3
+        ;;
+
+    delete|deletefile)
+        target=$(resolve "${ARGS[0]}")
+        if [ -e "$target" ]; then
+            rm -f "$target"
+            exit 0
+        fi
+        echo "ERROR : ${ARGS[0]}: object not found" >&2
+        exit 3
+        ;;
+
+    hashsum)
+        # `rclone hashsum <TYPE> <file>`; the stub uses sha1 as the stand-in
+        # everywhere, matching what lsjson reports, so a matching file matches.
+        target=$(resolve "${ARGS[1]}")
+        if [ ! -f "$target" ]; then
+            echo "ERROR : ${ARGS[1]}: not found" >&2
+            exit 1
+        fi
+        printf '%s  %s\n' "$(sha1sum "$target" | awk '{print $1}')" "$(basename "$target")"
+        exit 0
+        ;;
+
+    mkdir)
+        mkdir -p "$(resolve "${ARGS[0]}")"
+        exit 0
+        ;;
+
+    *)
+        echo "rclone stub: unsupported command '$COMMAND'" >&2
+        exit 125
+        ;;
+esac

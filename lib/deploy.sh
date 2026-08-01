@@ -21,6 +21,7 @@ DEPLOY_UNITS=(
     backup-report.timer
     backup-mail-retry.service
     backup-mail-retry.timer
+    rclone-mount@.service
     power-cycle.service
     power-cycle.timer
 )
@@ -61,9 +62,9 @@ deploy_validate_release() {
     local release_dir="$1" required
     [ -d "$release_dir" ] || { echo "Release directory is missing: $release_dir" >&2; return 1; }
     for required in \
-        VERSION bin/backup-run bin/backupctl bin/docker-recover bin/power-cycle \
+        VERSION bin/backup-run bin/backupctl bin/docker-recover bin/power-cycle bin/rclone-mount \
         lib/config.sh modules/cloud-upload.sh systemd/backup.service systemd/backup.timer \
-        systemd/power-cycle.service systemd/power-cycle.timer; do
+        systemd/rclone-mount@.service systemd/power-cycle.service systemd/power-cycle.timer; do
         [ -f "$release_dir/$required" ] || {
             echo "Incomplete release: missing $required" >&2
             return 1
@@ -73,11 +74,15 @@ deploy_validate_release() {
         echo "Incomplete release: bin/backup-run is not executable" >&2
         return 1
     }
+    [ -x "$release_dir/bin/rclone-mount" ] || {
+        echo "Incomplete release: bin/rclone-mount is not executable" >&2
+        return 1
+    }
 }
 
 deploy_validate_source() {
     local source_root="$1" required
-    for required in bin/backup-run bin/backupctl bin/docker-recover bin/power-cycle lib/config.sh modules/cloud-upload.sh systemd/backup.service systemd/backup.timer systemd/power-cycle.service systemd/power-cycle.timer README.md; do
+    for required in bin/backup-run bin/backupctl bin/docker-recover bin/power-cycle bin/rclone-mount lib/config.sh modules/cloud-upload.sh systemd/backup.service systemd/backup.timer systemd/rclone-mount@.service systemd/power-cycle.service systemd/power-cycle.timer README.md; do
         [ -f "$source_root/$required" ] || {
             echo "Source tree is missing $required" >&2
             return 1

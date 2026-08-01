@@ -27,8 +27,10 @@ teardown() {
     [ -f "$INSTALL_ROOT/releases/release-1/VERSION" ]
     grep -q '^git_commit=' "$INSTALL_ROOT/releases/release-1/VERSION"
     [ -x "$INSTALL_ROOT/releases/release-1/bin/backup-run" ]
+    [ -x "$INSTALL_ROOT/releases/release-1/bin/rclone-mount" ]
     [ "$(readlink "$INSTALL_ROOT/current")" = "$INSTALL_ROOT/releases/release-1" ]
     grep -q "ExecStart=${INSTALL_ROOT}/current/bin/backup-run" "$UNIT_DIR/backup.service"
+    [ -f "$UNIT_DIR/rclone-mount@.service" ]
     ! grep -R -q '/current/current/' "$UNIT_DIR"
 }
 
@@ -117,4 +119,16 @@ teardown() {
     [ -f "$BACKUP_LOG_DIR/sentinel" ]
     [ -f "$BACKUP_DATA_ROOT/sentinel" ]
     [ -f "$INSTALL_ROOT/releases/keep-data/sentinel" ]
+}
+
+@test "uninstall stops configured generic mount instances before removing template" {
+    install_v3 mounted-data
+    export STUB_SYSTEMCTL_MOUNT_INSTANCE='rclone-mount@media.service'
+    : > "$STUB_CALL_LOG"
+
+    run "${REPO_ROOT}/uninstall.sh"
+
+    [ "$status" -eq 0 ]
+    grep -q 'systemctl disable --now rclone-mount@media.service' "$STUB_CALL_LOG"
+    [ ! -e "$UNIT_DIR/rclone-mount@.service" ]
 }

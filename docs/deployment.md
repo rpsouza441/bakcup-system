@@ -19,6 +19,28 @@ with `sudo rclone lsd REMOTE: --max-depth 1 --config CONFIG_FILE`.
 Provider-specific mount units used by other applications are outside V3
 installer ownership and are neither replaced nor removed during cutover.
 
+Optional application mounts can be declared provider-neutrally in
+`RCLONE_MOUNTS` as `NAME|REMOTE_PATH|LOCAL_PATH|MODE`. `REMOTE_PATH` includes
+the configured rclone remote, for example:
+
+```bash
+RCLONE_MOUNTS=(
+    "backup|gdrive:SERVER-BACKUP|/SERVER-BACKUP|writes"
+    "fotos|gdrive:Pictures/Fotos|/FOTOS|readonly"
+)
+```
+
+After installation, validate and explicitly enable only approved instances:
+
+```bash
+sudo /opt/backup-system/current/bin/rclone-mount check backup
+sudo systemctl enable --now rclone-mount@backup.service
+```
+
+The installer never enables a mount instance, and `backup.service` never
+depends on one. Existing provider-specific units remain untouched until their
+operator deliberately retires them.
+
 On a disposable Linux host, run the safe verification first:
 
 ```bash

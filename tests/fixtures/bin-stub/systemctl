@@ -32,6 +32,16 @@ case "${1:-}" in
         echo "Mon 2026-07-27 06:30:00 UTC 14h left n/a  n/a    backup.timer backup.service"
         exit 0
         ;;
+    list-unit-files)
+        [ -n "${STUB_SYSTEMCTL_MOUNT_INSTANCE:-}" ] && \
+            printf '%s enabled\n' "$STUB_SYSTEMCTL_MOUNT_INSTANCE"
+        exit 0
+        ;;
+    list-units)
+        [ -n "${STUB_SYSTEMCTL_MOUNT_INSTANCE:-}" ] && \
+            printf '%s loaded active running test\n' "$STUB_SYSTEMCTL_MOUNT_INSTANCE"
+        exit 0
+        ;;
     *)
         exit 0
         ;;

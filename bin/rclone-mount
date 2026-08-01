@@ -1,0 +1,162 @@
+#!/bin/bash
+# Run one provider-neutral rclone mount declared in RCLONE_MOUNTS.
+
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=lib/config.sh
+source "$SCRIPT_DIR/lib/config.sh"
+config_load "$SCRIPT_DIR" || {
+    echo "RCLONE_MOUNT_CONFIG_MISSING: backup.conf was not found" >&2
+    exit 1
+}
+config_apply_defaults
+
+usage() {
+    cat <<'EOF'
+Usage: rclone-mount <check|run|stop|list> [NAME]
+
+RCLONE_MOUNTS entries use:
+  NAME|REMOTE_PATH|LOCAL_PATH|MODE
+
+Example:
+  backup|gdrive:SERVER-BACKUP|/SERVER-BACKUP|writes
+EOF
+}
+
+ACTION="${1:-}"
+MOUNT_NAME="${2:-}"
+
+case "$ACTION" in
+    list) ;;
+    check|run|stop)
+        [ -n "$MOUNT_NAME" ] || { usage >&2; exit 2; }
+        ;;
+    -h|--help|help) usage; exit 0 ;;
+    *) usage >&2; exit 2 ;;
+esac
+
+validate_name() {
+    [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$ ]]
+}
+
+parse_entry() {
+    local entry="$1" extra=""
+    IFS='|' read -r ENTRY_NAME ENTRY_REMOTE ENTRY_LOCAL ENTRY_MODE extra <<< "$entry"
+
+    [ -z "$extra" ] && [ -n "$ENTRY_NAME" ] && [ -n "$ENTRY_REMOTE" ] && \
+        [ -n "$ENTRY_LOCAL" ] && [ -n "$ENTRY_MODE" ] || {
+        echo "RCLONE_MOUNT_INVALID_ENTRY: expected NAME|REMOTE_PATH|LOCAL_PATH|MODE" >&2
+        return 1
+    }
+    validate_name "$ENTRY_NAME" || {
+        echo "RCLONE_MOUNT_INVALID_NAME: $ENTRY_NAME" >&2
+        return 1
+    }
+    [[ "$ENTRY_REMOTE" =~ ^[A-Za-z0-9._-]+:.*$ ]] || {
+        echo "RCLONE_MOUNT_INVALID_REMOTE: $ENTRY_REMOTE" >&2
+        return 1
+    }
+    [[ "$ENTRY_LOCAL" == /* && "$ENTRY_LOCAL" != "/" && \
+        "$ENTRY_LOCAL" != *"/../"* && "$ENTRY_LOCAL" != */.. ]] || {
+        echo "RCLONE_MOUNT_INVALID_LOCAL_PATH: $ENTRY_LOCAL" >&2
+        return 1
+    }
+    case "$ENTRY_MODE" in
+        writes|readonly|full) ;;
+        *) echo "RCLONE_MOUNT_INVALID_MODE: $ENTRY_MODE" >&2; return 1 ;;
+    esac
+}
+
+find_entry() {
+    local raw found=0
+    for raw in "${RCLONE_MOUNTS[@]}"; do
+        parse_entry "$raw" || return 1
+        if [ "$ENTRY_NAME" = "$MOUNT_NAME" ]; then
+            found=$((found + 1))
+            MATCH_REMOTE="$ENTRY_REMOTE"
+            MATCH_LOCAL="$ENTRY_LOCAL"
+            MATCH_MODE="$ENTRY_MODE"
+        fi
+    done
+    [ "$found" -eq 1 ] || {
+        if [ "$found" -eq 0 ]; then
+            echo "RCLONE_MOUNT_NOT_FOUND: $MOUNT_NAME" >&2
+        else
+            echo "RCLONE_MOUNT_DUPLICATE_NAME: $MOUNT_NAME" >&2
+        fi
+        return 1
+    }
+}
+
+if [ "$ACTION" = "list" ]; then
+    for raw in "${RCLONE_MOUNTS[@]}"; do
+        parse_entry "$raw" || exit 1
+        printf '%s\t%s\t%s\t%s\n' "$ENTRY_NAME" "$ENTRY_REMOTE" "$ENTRY_LOCAL" "$ENTRY_MODE"
+    done
+    exit 0
+fi
+
+find_entry
+
+if [ "$ACTION" = "check" ]; then
+    [ -r "$RCLONE_CONFIG_FILE" ] || {
+        echo "RCLONE_MOUNT_CONFIG_UNREADABLE: $RCLONE_CONFIG_FILE" >&2
+        exit 1
+    }
+    command -v "${RCLONE_BIN:-rclone}" >/dev/null 2>&1 || {
+        echo "RCLONE_MOUNT_BINARY_MISSING: ${RCLONE_BIN:-rclone}" >&2
+        exit 1
+    }
+    printf 'name=%s\nremote=%s\nlocal=%s\nmode=%s\n' \
+        "$MOUNT_NAME" "$MATCH_REMOTE" "$MATCH_LOCAL" "$MATCH_MODE"
+    exit 0
+fi
+
+if [ "$ACTION" = "stop" ]; then
+    if command -v mountpoint >/dev/null 2>&1 && ! mountpoint -q "$MATCH_LOCAL"; then
+        exit 0
+    fi
+    if [ -n "${FUSERMOUNT_BIN:-}" ]; then
+        "$FUSERMOUNT_BIN" -uz "$MATCH_LOCAL"
+    elif command -v fusermount3 >/dev/null 2>&1; then
+        fusermount3 -uz "$MATCH_LOCAL"
+    else
+        fusermount -uz "$MATCH_LOCAL"
+    fi
+    exit 0
+fi
+
+[ -r "$RCLONE_CONFIG_FILE" ] || {
+    echo "RCLONE_MOUNT_CONFIG_UNREADABLE: $RCLONE_CONFIG_FILE" >&2
+    exit 1
+}
+RCLONE_BIN="${RCLONE_BIN:-rclone}"
+command -v "$RCLONE_BIN" >/dev/null 2>&1 || {
+    echo "RCLONE_MOUNT_BINARY_MISSING: $RCLONE_BIN" >&2
+    exit 1
+}
+
+mkdir -p "$MATCH_LOCAL" "${LOG_DIR:-/var/log/backup-system}"
+
+mount_args=(
+    mount "$MATCH_REMOTE" "$MATCH_LOCAL"
+    --config "$RCLONE_CONFIG_FILE"
+    --allow-other
+    --log-level INFO
+    --log-file "${LOG_DIR:-/var/log/backup-system}/rclone-mount-${MOUNT_NAME}.log"
+)
+
+case "$MATCH_MODE" in
+    writes)
+        mount_args+=(--vfs-cache-mode writes --vfs-cache-max-age 24h)
+        ;;
+    readonly)
+        mount_args+=(--read-only --vfs-cache-mode full --vfs-cache-max-size 2G)
+        ;;
+    full)
+        mount_args+=(--vfs-cache-mode full --vfs-cache-max-age 24h)
+        ;;
+esac
+
+exec "$RCLONE_BIN" "${mount_args[@]}"

@@ -34,6 +34,16 @@ teardown() {
     [[ " ${DEPLOY_UNITS[*]} " != *"rclone-onedrive"* ]]
 }
 
+@test "V3 owns one provider-neutral mount template without activating it" {
+    source "${REPO_ROOT}/lib/deploy.sh"
+    [[ " ${DEPLOY_UNITS[*]} " == *" rclone-mount@.service "* ]]
+    ! grep -Eq 'onedrive:|gdrive:|s3:' "${REPO_ROOT}/systemd/rclone-mount@.service"
+
+    install_v3 generic-mount-unit
+    [ -f "$UNIT_DIR/rclone-mount@.service" ]
+    ! grep -Eq 'systemctl (enable|start|restart).*rclone-mount@' "$STUB_CALL_LOG"
+}
+
 @test "backup and power-cycle schedules do not catch up after boot" {
     grep -q '^Persistent=false$' "${REPO_ROOT}/systemd/backup.timer"
     grep -q '^Persistent=false$' "${REPO_ROOT}/systemd/power-cycle.timer"

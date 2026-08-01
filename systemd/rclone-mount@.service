@@ -1,0 +1,22 @@
+[Unit]
+Description=Provider-neutral rclone mount %i
+Documentation=file:///opt/backup-system/current/docs/deployment.md
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=notify
+User=root
+Group=root
+Environment=HOME=/root
+ExecStartPre=/opt/backup-system/current/bin/rclone-mount check %i
+ExecStart=/opt/backup-system/current/bin/rclone-mount run %i
+ExecStop=-/opt/backup-system/current/bin/rclone-mount stop %i
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=2min
+
+[Install]
+WantedBy=multi-user.target

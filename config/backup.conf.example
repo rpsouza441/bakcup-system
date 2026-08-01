@@ -34,16 +34,21 @@ STORAGES=(
 )
 
 # =============================================================================
-# ONEDRIVE MOUNTS
-# Formato: REMOTE_PATH:LOCAL_PATH:MODE
+# RCLONE MOUNTS - V3
+# Formato: NAME|REMOTE_PATH|LOCAL_PATH|MODE
+#
+# NAME identifica a instancia systemd: rclone-mount@NAME.service
+# REMOTE_PATH inclui o remote configurado no rclone (ex.: gdrive:Pasta)
 # MODE = writes | readonly | full
 #
 # Configure primeiro o rclone:
 #   rclone config
+# Depois da instalacao, habilite explicitamente apenas os mounts desejados:
+#   systemctl enable --now rclone-mount@backup.service
 # =============================================================================
-ONEDRIVE_MOUNTS=(
-    "REMOTE-FOLDER:/MOUNT-POINT:writes"
-    "Pictures/Fotos:/FOTOS:readonly"
+RCLONE_MOUNTS=(
+    # "backup|gdrive:SERVER-BACKUP|/SERVER-BACKUP|writes"
+    # "fotos|gdrive:Pictures/Fotos|/FOTOS|readonly"
 )
 
 # =============================================================================

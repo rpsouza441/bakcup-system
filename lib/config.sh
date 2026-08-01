@@ -98,6 +98,14 @@ config_missing_keys() {
 # for V2 still works. Values already set are left untouched.
 # -----------------------------------------------------------------------------
 config_apply_defaults() {
+    # --- Rclone mounts -------------------------------------------------------
+    # Each entry is NAME|REMOTE_PATH|LOCAL_PATH|MODE. The full remote path is
+    # supplied by the operator, so mounts are independent of the backend used
+    # by rclone. An empty array means V3 owns no active mount instances.
+    if ! declare -p RCLONE_MOUNTS >/dev/null 2>&1; then
+        RCLONE_MOUNTS=()
+    fi
+
     # --- Archive (Phase 4) ---------------------------------------------------
     # Where the TAR is written. Defaults to the backup destination to preserve
     # V2 behaviour, but is configurable so the compressed copy can be moved off

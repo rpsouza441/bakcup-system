@@ -19,6 +19,8 @@ considerada finalizada após sete ciclos reais validados.
 - `bin/docker-recover`: restaura containers registrados após interrupção.
 - `bin/backupctl`: aplica agenda, mostra status e reenvia relatórios.
 - `bin/power-cycle`: `check`, `show`, `test` e o destrutivo `run` explícito.
+- `bin/rclone-mount`: valida e executa mounts declarados em `RCLONE_MOUNTS`,
+  sem assumir provedor.
 - `install.sh`: instala release imutável, suporta `--dry-run` e `--rollback`.
 - `uninstall.sh`: remove somente pontos de ativação V3 e preserva dados.
 
@@ -33,6 +35,12 @@ O instalador não habilita nem inicia timers. O serviço de backup não pode ser
 habilitado diretamente no boot. O `power-cycle` usa o mesmo `flock` do backup,
 recusa estado pendente de recuperação Docker e só chega ao modo RTC `off` pelo
 comando explícito `run`.
+
+Mounts rclone são opcionais e independentes do upload do backup. Cada entrada
+usa `NAME|REMOTE_PATH|LOCAL_PATH|MODE`, por exemplo
+`fotos|gdrive:Pictures/Fotos|/FOTOS|readonly`. O instalador coloca a unit
+genérica `rclone-mount@.service`, mas cada instância só é ativada por decisão do
+operador.
 
 Consulte o [guia de implantação](docs/deployment.md) e o
 [guia de recuperação/rollback](docs/recovery.md) antes de testar em um host.

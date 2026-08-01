@@ -25,6 +25,23 @@ while [ "$#" -gt 0 ]; do
     shift
 done
 
+# Stop and disable concrete generic mount instances before removing their
+# template. Only strict unit names are accepted from systemctl output.
+mount_instances=()
+if command -v systemctl >/dev/null 2>&1; then
+    mapfile -t mount_instances < <(
+        {
+            systemctl list-unit-files 'rclone-mount@*.service' --no-legend 2>/dev/null || true
+            systemctl list-units --all 'rclone-mount@*.service' --no-legend 2>/dev/null || true
+        } | awk '{print $1}' | \
+            grep -E '^rclone-mount@[A-Za-z0-9][A-Za-z0-9._-]{0,63}\.service$' | \
+            sort -u
+    )
+fi
+for unit in "${mount_instances[@]}"; do
+    deploy_systemctl disable --now "$unit" 2>/dev/null || true
+done
+
 for unit in "${DEPLOY_UNITS[@]}"; do
     if [ -e "$UNIT_DIR/$unit" ]; then
         deploy_systemctl disable --now "$unit" 2>/dev/null || true

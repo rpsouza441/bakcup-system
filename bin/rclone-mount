@@ -44,11 +44,11 @@ parse_entry() {
     local entry="$1" extra=""
     IFS='|' read -r ENTRY_NAME ENTRY_REMOTE ENTRY_LOCAL ENTRY_MODE extra <<< "$entry"
 
-    [ -z "$extra" ] && [ -n "$ENTRY_NAME" ] && [ -n "$ENTRY_REMOTE" ] && \
-        [ -n "$ENTRY_LOCAL" ] && [ -n "$ENTRY_MODE" ] || {
+    if [ -n "$extra" ] || [ -z "$ENTRY_NAME" ] || [ -z "$ENTRY_REMOTE" ] || \
+        [ -z "$ENTRY_LOCAL" ] || [ -z "$ENTRY_MODE" ]; then
         echo "RCLONE_MOUNT_INVALID_ENTRY: expected NAME|REMOTE_PATH|LOCAL_PATH|MODE" >&2
         return 1
-    }
+    fi
     validate_name "$ENTRY_NAME" || {
         echo "RCLONE_MOUNT_INVALID_NAME: $ENTRY_NAME" >&2
         return 1

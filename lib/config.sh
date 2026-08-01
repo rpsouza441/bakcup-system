@@ -78,6 +78,7 @@ config_load() {
                     echo "config_load: failed to source $report_candidate" >&2
                     return 2
                 fi
+                # shellcheck disable=SC2034  # exposed to operators/preflight diagnostics
                 REPORT_CONFIG_FILE="$report_candidate"
             elif [ -n "${REPORT_CONFIG:-}" ]; then
                 echo "config_load: explicit report config not found: $report_candidate" >&2

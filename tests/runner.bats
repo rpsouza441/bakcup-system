@@ -280,7 +280,7 @@ EOF
     register_module reporter --finalizer --after-outcome --dimension none --script "$reporter"
 
     [ "$(run_pipeline)" = "SUCCESS" ]
-    [ "$(module_status reporter)" = "SUCCESS" ]
+    [ "$(state_get '.modules["reporter"].status')" = "SUCCESS" ]
 }
 
 @test "an unknown dimension is rejected at registration" {

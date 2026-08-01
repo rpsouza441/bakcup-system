@@ -30,6 +30,7 @@ __BACKUP_RUNNER_LOADED=1
 declare -ga MODULE_ORDER=()
 declare -gA MODULE_DEPENDS=()
 declare -gA MODULE_FINALIZER=()
+declare -gA MODULE_AFTER_OUTCOME=()
 declare -gA MODULE_ALLOW_FAIL=()
 declare -gA MODULE_SCRIPT=()
 declare -gA MODULE_DIMENSION=()
@@ -45,6 +46,7 @@ CURRENT_MODULE_NAME=""
 
 # -----------------------------------------------------------------------------
 # register_module NAME [--depends "name1 name2 ..."] [--finalizer]
+#                       [--after-outcome]
 #                       [--allow-fail] [--script PATH] [--dimension NAME]
 #
 # Registers a module in the pipeline. Registration order is preserved in
@@ -59,7 +61,7 @@ CURRENT_MODULE_NAME=""
 register_module() {
     local name="$1"
     shift
-    local depends="" finalizer="" allow_fail="" script="" dimension="backup"
+    local depends="" finalizer="" after_outcome="" allow_fail="" script="" dimension="backup"
 
     while [ $# -gt 0 ]; do
         case "$1" in
@@ -69,6 +71,10 @@ register_module() {
                 ;;
             --finalizer)
                 finalizer="1"
+                shift
+                ;;
+            --after-outcome)
+                after_outcome="1"
                 shift
                 ;;
             --allow-fail)
@@ -98,11 +104,17 @@ register_module() {
             ;;
     esac
 
+    if [ -n "$after_outcome" ] && [ -z "$finalizer" ]; then
+        echo "register_module: --after-outcome requires --finalizer for module '$name'" >&2
+        return 1
+    fi
+
     [ -n "$script" ] || script="${MODULES_DIR:-modules}/${name}.sh"
 
     MODULE_ORDER+=("$name")
     MODULE_DEPENDS["$name"]="$depends"
     MODULE_FINALIZER["$name"]="$finalizer"
+    MODULE_AFTER_OUTCOME["$name"]="$after_outcome"
     MODULE_ALLOW_FAIL["$name"]="$allow_fail"
     MODULE_SCRIPT["$name"]="$script"
     MODULE_DIMENSION["$name"]="$dimension"
@@ -435,6 +447,47 @@ run_finalizers() {
     done
 }
 
+run_finalizers_phase() {
+    local phase="$1" module current_status after_outcome
+
+    for module in "${MODULE_ORDER[@]}"; do
+        [ "${MODULE_FINALIZER[$module]:-}" = "1" ] || continue
+        after_outcome="${MODULE_AFTER_OUTCOME[$module]:-}"
+        if [ "$phase" = "before" ]; then
+            [ "$after_outcome" != "1" ] || continue
+        else
+            [ "$after_outcome" = "1" ] || continue
+        fi
+
+        current_status=$(state_get ".modules[\"${module}\"].status")
+        case "$current_status" in
+            SUCCESS|WARNING|FAILED|SKIPPED) continue ;;
+        esac
+        run_single_module "$module"
+    done
+}
+
+set_run_outcome() {
+    local forced="${1:-}" backup_status archive_status cloud_status docker_status overall
+    backup_status=$(compute_dimension_aggregate backup) || backup_status="FAILED"
+    archive_status=$(compute_dimension_aggregate archive) || archive_status="FAILED"
+    cloud_status=$(compute_dimension_aggregate cloud) || cloud_status="FAILED"
+    docker_status=$(compute_dimension_aggregate docker) || docker_status="FAILED"
+    run_set_aggregate "$backup_status" "$archive_status" "$cloud_status" "$docker_status"
+
+    if [ -n "$forced" ]; then
+        overall="$forced"
+    else
+        case "${backup_status}:${archive_status}:${cloud_status}:${docker_status}" in
+            *FAILED*) overall="FAILED" ;;
+            *WARNING*) overall="WARNING" ;;
+            *) overall="SUCCESS" ;;
+        esac
+    fi
+    run_finish "$overall"
+    printf '%s\n' "$overall"
+}
+
 # -----------------------------------------------------------------------------
 # Signal handling: guarantee finalizers run on interruption (D-07).
 # -----------------------------------------------------------------------------
@@ -478,19 +531,13 @@ _runner_trap_handler() {
             "Module interrupted by $signal before completion" || true
     fi
 
-    run_finalizers || true
+    run_finalizers_phase before || true
 
     # Aggregates are set here too, not just on the normal path: a run killed
     # mid-flight still has to leave the report something truthful to read
     # instead of two null fields.
-    local backup_status archive_status cloud_status docker_status
-    backup_status=$(compute_dimension_aggregate backup) || backup_status="FAILED"
-    archive_status=$(compute_dimension_aggregate archive) || archive_status="FAILED"
-    cloud_status=$(compute_dimension_aggregate cloud) || cloud_status="FAILED"
-    docker_status=$(compute_dimension_aggregate docker) || docker_status="FAILED"
-    run_set_aggregate "$backup_status" "$archive_status" "$cloud_status" "$docker_status" || true
-
-    run_finish "FAILED" || true
+    set_run_outcome FAILED >/dev/null || true
+    run_finalizers_phase after || true
     exit 143
 }
 
@@ -547,6 +594,7 @@ compute_dimension_aggregate() {
                 fi
                 ;;
             WARNING) any_warning=1 ;;
+            PENDING|RUNNING) any_failed=1 ;;
         esac
     done
 
@@ -569,23 +617,10 @@ run_pipeline() {
     install_finalizer_trap
 
     run_pipeline_modules
-    run_finalizers
-
+    run_finalizers_phase before
+    local overall
+    overall=$(set_run_outcome)
+    run_finalizers_phase after
     disable_finalizer_trap
-
-    local backup_status archive_status cloud_status docker_status overall
-    backup_status=$(compute_dimension_aggregate backup)
-    archive_status=$(compute_dimension_aggregate archive)
-    cloud_status=$(compute_dimension_aggregate cloud)
-    docker_status=$(compute_dimension_aggregate docker)
-    run_set_aggregate "$backup_status" "$archive_status" "$cloud_status" "$docker_status"
-
-    case "${backup_status}:${archive_status}:${cloud_status}:${docker_status}" in
-        *FAILED*) overall="FAILED" ;;
-        *WARNING*) overall="WARNING" ;;
-        *) overall="SUCCESS" ;;
-    esac
-
-    run_finish "$overall"
     printf '%s\n' "$overall"
 }

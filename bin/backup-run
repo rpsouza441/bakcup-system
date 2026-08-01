@@ -125,7 +125,7 @@ register_module docker-start --finalizer --dimension docker \
 # Registered after docker-start so that on a signal the containers are restored
 # first and only then is a report attempted (PLANO section 10). Dimension none:
 # whether the mail got out says nothing about whether the backup is usable.
-register_module email --finalizer --dimension none \
+register_module email --finalizer --after-outcome --dimension none \
     --script "${MODULES_DIR}/email.sh"
 
 OVERALL_STATUS=$(run_pipeline)

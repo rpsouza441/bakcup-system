@@ -259,6 +259,30 @@ EOS
     [ "$(compute_dimension_aggregate cloud)" = "SUCCESS" ]
 }
 
+@test "a registered dimension that is still pending aggregates as FAILED" {
+    register_module pending-archive --dimension archive --script "${FIXTURES_DIR}/succeed.sh"
+
+    [ "$(compute_dimension_aggregate archive)" = "FAILED" ]
+}
+
+@test "an after-outcome finalizer sees final status and aggregates" {
+    reporter="${TEST_TMP_DIR}/reporter.sh"
+    cat > "$reporter" <<'EOF'
+#!/bin/bash
+result="${BACKUP_RUN_DIR}/result.json"
+[ "$(jq -r '.status' "$result")" = "SUCCESS" ]
+[ "$(jq -r '.aggregate.backup_status' "$result")" = "SUCCESS" ]
+[ "$(jq -r '.finished_at != null' "$result")" = "true" ]
+EOF
+    chmod +x "$reporter"
+
+    register_module primary --script "${FIXTURES_DIR}/succeed.sh"
+    register_module reporter --finalizer --after-outcome --dimension none --script "$reporter"
+
+    [ "$(run_pipeline)" = "SUCCESS" ]
+    [ "$(module_status reporter)" = "SUCCESS" ]
+}
+
 @test "an unknown dimension is rejected at registration" {
     run register_module bogus --dimension nonsense --script "${FIXTURES_DIR}/succeed.sh"
     [ "$status" -ne 0 ]

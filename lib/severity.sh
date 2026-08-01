@@ -106,7 +106,8 @@ severity_dimension_modules() {
     case "$1" in
         backup) printf 'preflight storage cleanup-pre rsync\n' ;;
         archive) printf 'archive\n' ;;
-        cloud) printf 'onedrive retention\n' ;;
+        # `onedrive` is retained for rendering historical result.json files.
+        cloud) printf 'cloud-upload onedrive retention\n' ;;
         docker) printf 'docker-stop docker-restore docker-start\n' ;;
         *) printf '\n' ;;
     esac

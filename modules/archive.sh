@@ -4,7 +4,7 @@
 # =============================================================================
 #
 # Independent of cloud availability (D-77). V2 refused to create the TAR at all
-# unless the OneDrive mount was mounted and healthy, so a cloud outage also cost
+# unless the cloud mount was mounted and healthy, so a cloud outage also cost
 # the local artifact - the one copy that was still perfectly achievable.
 #
 # Runs after Docker has been restored (ARC-01), which is why the pipeline

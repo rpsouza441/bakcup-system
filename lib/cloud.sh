@@ -7,8 +7,8 @@
 # through the VFS mount. The mount stays in place for interactive use, but the
 # backup must not depend on it: with `--vfs-cache-mode writes` a copy into the
 # mount returns as soon as the data is in the local cache, so V2's success
-# report and its follow-up size check both described the cache rather than
-# OneDrive (D-83).
+# report and its follow-up size check both described the cache rather than the
+# configured remote (D-83).
 #
 # All rclone output passes through cloud_redact before reaching a log, because
 # rclone can print authenticated URLs carrying tokens (PLANO_BACKUP_V3.md §11).
@@ -20,9 +20,9 @@ if [ -n "${__BACKUP_CLOUD_LOADED:-}" ]; then
 fi
 __BACKUP_CLOUD_LOADED=1
 
-ONEDRIVE_REMOTE="${ONEDRIVE_REMOTE:-onedrive:}"
-ONEDRIVE_PATH="${ONEDRIVE_PATH:-SERVER-BACKUP}"
-ONEDRIVE_PARTIAL_DIR="${ONEDRIVE_PARTIAL_DIR:-.partial}"
+RCLONE_REMOTE="${RCLONE_REMOTE:-${ONEDRIVE_REMOTE:-}}"
+RCLONE_PATH="${RCLONE_PATH:-${ONEDRIVE_PATH:-SERVER-BACKUP}}"
+RCLONE_PARTIAL_DIR="${RCLONE_PARTIAL_DIR:-${ONEDRIVE_PARTIAL_DIR:-.partial}}"
 RCLONE_CONFIG_FILE="${RCLONE_CONFIG_FILE:-/root/.config/rclone/rclone.conf}"
 UPLOAD_MAX_SECONDS="${UPLOAD_MAX_SECONDS:-14400}"
 
@@ -43,19 +43,19 @@ cloud_redact() {
 # Remote path builders
 # -----------------------------------------------------------------------------
 cloud_final_dir() {
-    printf '%s%s\n' "$ONEDRIVE_REMOTE" "$ONEDRIVE_PATH"
+    printf '%s%s\n' "$RCLONE_REMOTE" "$RCLONE_PATH"
 }
 
 cloud_partial_dir() {
-    printf '%s%s/%s\n' "$ONEDRIVE_REMOTE" "$ONEDRIVE_PATH" "$ONEDRIVE_PARTIAL_DIR"
+    printf '%s%s/%s\n' "$RCLONE_REMOTE" "$RCLONE_PATH" "$RCLONE_PARTIAL_DIR"
 }
 
 cloud_final_path() {
-    printf '%s%s/%s\n' "$ONEDRIVE_REMOTE" "$ONEDRIVE_PATH" "$1"
+    printf '%s%s/%s\n' "$RCLONE_REMOTE" "$RCLONE_PATH" "$1"
 }
 
 cloud_partial_path() {
-    printf '%s%s/%s/%s\n' "$ONEDRIVE_REMOTE" "$ONEDRIVE_PATH" "$ONEDRIVE_PARTIAL_DIR" "$1"
+    printf '%s%s/%s/%s\n' "$RCLONE_REMOTE" "$RCLONE_PATH" "$RCLONE_PARTIAL_DIR" "$1"
 }
 
 # -----------------------------------------------------------------------------
@@ -66,7 +66,8 @@ cloud_partial_path() {
 # -----------------------------------------------------------------------------
 cloud_available() {
     command -v rclone >/dev/null 2>&1 || return 1
-    rclone about "$(cloud_final_dir)" --config "$RCLONE_CONFIG_FILE" \
+    [ -n "$RCLONE_REMOTE" ] || return 1
+    rclone lsd "$RCLONE_REMOTE" --max-depth 1 --config "$RCLONE_CONFIG_FILE" \
         >/dev/null 2>&1
 }
 
@@ -119,8 +120,8 @@ cloud_remote_size() {
 # cloud_remote_hashes REMOTE_PATH
 #
 # Echoes the Hashes object as JSON. The algorithm is deliberately not assumed:
-# OneDrive for Business uses QuickXorHash and consumer OneDrive previously used
-# SHA-1, so whatever is reported is recorded as-is (D-86).
+# Backends expose different hash algorithms, so whatever is reported is
+# recorded as-is (D-86).
 # -----------------------------------------------------------------------------
 cloud_remote_hashes() {
     cloud_stat_json "$1" | jq -c '.Hashes // {}'

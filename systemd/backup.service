@@ -1,9 +1,8 @@
 [Unit]
 Description=Backup System Orchestrator
 Documentation=file:///opt/backup-system/current/README.md
-After=network-online.target rclone-onedrive@SERVER-BACKUP.service
+After=network-online.target
 Wants=network-online.target
-Requires=rclone-onedrive@SERVER-BACKUP.service
 
 [Service]
 Type=oneshot

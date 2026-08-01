@@ -57,7 +57,7 @@ teardown() {
     ! grep -q 'ARCHIVE:FAILED' "$msg"
 
     # And the body never claims the backup is offsite.
-    grep -q 'nao existe copia verificada no OneDrive' "$report"
+    grep -q 'nao existe copia verificada no destino rclone' "$report"
     # while still confirming the local archive exists.
     grep -q 'ARQUIVO LOCAL' "$report"
 }

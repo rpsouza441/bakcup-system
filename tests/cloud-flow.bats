@@ -78,7 +78,7 @@ teardown() {
 
     [ "$(jq -r '.modules["rsync"].status' "$result")" = "SUCCESS" ]
     [ "$(jq -r '.modules["archive"].status' "$result")" = "SUCCESS" ]
-    [ "$(jq -r '.modules["onedrive"].status' "$result")" = "FAILED" ]
+    [ "$(jq -r '.modules["cloud-upload"].status' "$result")" = "FAILED" ]
 
     # The point: cloud is the only dimension that failed. backup is WARNING here
     # only because no STORAGES are configured in the test environment.
@@ -107,7 +107,7 @@ teardown() {
     result="${BACKUP_STATE_DIR}/runs/snapshot-fail/result.json"
     [ "$(jq -r '.modules["rsync"].status' "$result")" = "FAILED" ]
     [ "$(jq -r '.modules["archive"].status' "$result")" = "SKIPPED" ]
-    [ "$(jq -r '.modules["onedrive"].status' "$result")" = "SKIPPED" ]
+    [ "$(jq -r '.modules["cloud-upload"].status' "$result")" = "SKIPPED" ]
     [ "$(jq -r '.modules["docker-start"].status' "$result")" = "SUCCESS" ]
     stub_is_running c1
 }
@@ -128,7 +128,7 @@ teardown() {
     result="${BACKUP_STATE_DIR}/runs/snapshot-warn/result.json"
     [ "$(jq -r '.modules["rsync"].status' "$result")" = "WARNING" ]
     [ "$(jq -r '.modules["archive"].status' "$result")" = "SUCCESS" ]
-    [ "$(jq -r '.modules["onedrive"].status' "$result")" = "SUCCESS" ]
+    [ "$(jq -r '.modules["cloud-upload"].status' "$result")" = "SUCCESS" ]
 
     # The manifest carries the warning forward for whoever restores it.
     manifest=$(jq -r '.modules["archive"].metrics.manifest_path' "$result")

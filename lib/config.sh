@@ -106,10 +106,13 @@ config_apply_defaults() {
     ARCHIVE_DIR="${ARCHIVE_DIR:-${DATA_DEST:-}}"
     ARCHIVE_FORMAT="${ARCHIVE_FORMAT:-tar.gz}"
 
-    # --- OneDrive (Phase 4) --------------------------------------------------
-    ONEDRIVE_REMOTE="${ONEDRIVE_REMOTE:-onedrive:}"
-    ONEDRIVE_PATH="${ONEDRIVE_PATH:-SERVER-BACKUP}"
-    ONEDRIVE_PARTIAL_DIR="${ONEDRIVE_PARTIAL_DIR:-.partial}"
+    # --- Rclone remote (Phase 4) ---------------------------------------------
+    # Credentials and provider selection belong to `rclone config`, outside
+    # this repository. V3 only consumes a configured remote. The ONEDRIVE_*
+    # fallbacks keep existing installations working during cutover.
+    RCLONE_REMOTE="${RCLONE_REMOTE:-${ONEDRIVE_REMOTE:-}}"
+    RCLONE_PATH="${RCLONE_PATH:-${ONEDRIVE_PATH:-SERVER-BACKUP}}"
+    RCLONE_PARTIAL_DIR="${RCLONE_PARTIAL_DIR:-${ONEDRIVE_PARTIAL_DIR:-.partial}}"
     RCLONE_CONFIG_FILE="${RCLONE_CONFIG_FILE:-/root/.config/rclone/rclone.conf}"
 
     # Outer bound on the upload. V2 used `timeout 300` on a `cp` into the VFS
@@ -124,12 +127,11 @@ config_apply_defaults() {
     # Off by default: rclone already verifies the backend checksum at the end of
     # every transfer, so this would mean another multi-gigabyte read on the
     # degraded destination disk to confirm something already confirmed (D-87).
-    ONEDRIVE_DEEP_VERIFY="${ONEDRIVE_DEEP_VERIFY:-0}"
+    RCLONE_DEEP_VERIFY="${RCLONE_DEEP_VERIFY:-${ONEDRIVE_DEEP_VERIFY:-0}}"
 
     # --- Retention (Phase 4) -------------------------------------------------
     # Split deliberately: local space is the scarce resource and stays at the
-    # value in practical use, while OneDrive is not space-constrained and uses
-    # the stated ideal (D-92).
+    # value in practical use, while the remote uses the stated ideal (D-92).
     TAR_RETENTION_DAYS_LOCAL="${TAR_RETENTION_DAYS_LOCAL:-${TAR_RETENTION_DAYS:-4}}"
     TAR_RETENTION_DAYS_REMOTE="${TAR_RETENTION_DAYS_REMOTE:-7}"
     PARTIAL_MAX_AGE_HOURS="${PARTIAL_MAX_AGE_HOURS:-24}"

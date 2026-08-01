@@ -5,7 +5,7 @@
 #
 # Phase 1 scope: prove the runner/state/logging/finalizer contract end-to-end
 # using a small fixture pipeline (tests/fixtures/modules). No production
-# backup behavior (Docker, rsync, OneDrive, email) is implemented here -
+# backup behavior (Docker, rsync, cloud upload, email) is implemented here -
 # that lands in later phases per .planning/ROADMAP.md.
 #
 # Exit codes: 0 = SUCCESS/WARNING, 1 = FAILED, 2 = could not start (lock held,
@@ -77,7 +77,7 @@ echo "backup-run: starting run $RUN_ID"
 # rsync          --depends docker-stop cleanup-pre
 # docker-restore --depends rsync            containers back up before compression
 # archive        --depends docker-restore
-# onedrive       --depends archive
+# cloud-upload   --depends archive
 # retention      --depends archive
 # docker-start   --finalizer                the guarantee, for every exit path
 # report         --finalizer                placeholder until Phase 5
@@ -91,7 +91,7 @@ echo "backup-run: starting run $RUN_ID"
 # when something above fails, is signalled, or times out. Registering restore
 # twice is safe because bin/docker-recover is idempotent.
 #
-# retention depends on archive rather than onedrive, so local space is still
+# retention depends on archive rather than cloud-upload, so local space is still
 # reclaimed when the cloud is unreachable.
 #
 # smart is excluded from every aggregate: a failing-disk alert must be reported
@@ -116,8 +116,8 @@ register_module docker-restore --depends rsync --dimension docker \
     --script "${MODULES_DIR}/docker-restore.sh"
 register_module archive --depends docker-restore --dimension archive \
     --script "${MODULES_DIR}/archive.sh"
-register_module onedrive --depends archive --dimension cloud \
-    --script "${MODULES_DIR}/onedrive.sh"
+register_module cloud-upload --depends archive --dimension cloud \
+    --script "${MODULES_DIR}/cloud-upload.sh"
 register_module retention --depends archive --dimension cloud \
     --script "${MODULES_DIR}/retention.sh"
 register_module docker-start --finalizer --dimension docker \

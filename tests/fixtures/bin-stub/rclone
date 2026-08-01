@@ -1,11 +1,11 @@
 #!/bin/bash
 # =============================================================================
-# Stub: rclone - copyto / lsjson / moveto / delete / lsf / about
+# Stub: rclone - copyto / lsjson / moveto / delete / lsf / lsd
 # =============================================================================
 #
 # Backs remote paths onto a real directory tree at $STUB_RCLONE_ROOT, so
 # promotion and retention operate on something observable. A remote path like
-# `onedrive:SERVER-BACKUP/x.tar.gz` maps to `$STUB_RCLONE_ROOT/SERVER-BACKUP/x.tar.gz`.
+# `remote:SERVER-BACKUP/x.tar.gz` maps to `$STUB_RCLONE_ROOT/SERVER-BACKUP/x.tar.gz`.
 #
 # Knobs:
 #   STUB_RCLONE_ROOT          required; the fake remote's storage

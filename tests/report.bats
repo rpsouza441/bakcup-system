@@ -40,7 +40,7 @@ teardown() {
 
     [[ "$output" == *"Backup local"* ]]
     [[ "$output" == *"Arquivo (TAR)"* ]]
-    [[ "$output" == *"OneDrive"* ]]
+    [[ "$output" == *"Destino rclone"* ]]
     [[ "$output" == *"Containers"* ]]
 }
 
@@ -100,16 +100,16 @@ teardown() {
     # The 11 July defect: the report claimed TAR OK while the upload had failed.
     make_result SUCCESS SUCCESS FAILED SUCCESS
     result_module archive SUCCESS "" '{"metrics":{"archive_name":"backup.tar.gz"}}'
-    result_module onedrive FAILED ONEDRIVE_UPLOAD_FAILED
+    result_module cloud-upload FAILED CLOUD_UPLOAD_FAILED
 
     run report_render "$RESULT"
 
-    [[ "$output" == *"nao existe copia verificada no OneDrive"* ]]
+    [[ "$output" == *"nao existe copia verificada no destino rclone"* ]]
 }
 
 @test "a verified upload is stated explicitly" {
-    result_module onedrive SUCCESS "" \
-        '{"metrics":{"remote_path":"onedrive:SERVER-BACKUP/backup.tar.gz","remote_size_bytes":"100"}}'
+    result_module cloud-upload SUCCESS "" \
+        '{"metrics":{"remote_path":"remote:SERVER-BACKUP/backup.tar.gz","remote_size_bytes":"100"}}'
 
     run report_render "$RESULT"
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================================
-# cloud.bash - test helper for the archive/OneDrive phase
+# cloud.bash - test helper for the provider-neutral rclone phase
 # =============================================================================
 #
 # The rclone stub is backed by a real directory tree, so promotion and retention
@@ -9,24 +9,24 @@
 
 cloud_test_setup() {
     export STUB_RCLONE_ROOT="${TEST_TMP_DIR}/remote"
-    export ONEDRIVE_REMOTE="onedrive:"
-    export ONEDRIVE_PATH="SERVER-BACKUP"
-    export ONEDRIVE_PARTIAL_DIR=".partial"
+    export RCLONE_REMOTE="testremote:"
+    export RCLONE_PATH="SERVER-BACKUP"
+    export RCLONE_PARTIAL_DIR=".partial"
     export RCLONE_CONFIG_FILE="${TEST_TMP_DIR}/rclone.conf"
     export ARCHIVE_DIR="${DATA_DEST}"
     export UPLOAD_MAX_SECONDS=30
 
-    mkdir -p "${STUB_RCLONE_ROOT}/${ONEDRIVE_PATH}/${ONEDRIVE_PARTIAL_DIR}"
+    mkdir -p "${STUB_RCLONE_ROOT}/${RCLONE_PATH}/${RCLONE_PARTIAL_DIR}"
     : > "$RCLONE_CONFIG_FILE"
 }
 
 # Absolute path of a remote object inside the fake remote.
 remote_final() {
-    printf '%s/%s/%s\n' "$STUB_RCLONE_ROOT" "$ONEDRIVE_PATH" "$1"
+    printf '%s/%s/%s\n' "$STUB_RCLONE_ROOT" "$RCLONE_PATH" "$1"
 }
 
 remote_partial() {
-    printf '%s/%s/%s/%s\n' "$STUB_RCLONE_ROOT" "$ONEDRIVE_PATH" "$ONEDRIVE_PARTIAL_DIR" "$1"
+    printf '%s/%s/%s/%s\n' "$STUB_RCLONE_ROOT" "$RCLONE_PATH" "$RCLONE_PARTIAL_DIR" "$1"
 }
 
 # Creates a populated snapshot so archive has something real to compress.

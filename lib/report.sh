@@ -29,7 +29,7 @@ _r_dim_label() {
     case "$1" in
         backup) printf 'Backup local  ' ;;
         archive) printf 'Arquivo (TAR) ' ;;
-        cloud) printf 'OneDrive      ' ;;
+        cloud) printf 'Destino rclone' ;;
         docker) printf 'Containers    ' ;;
     esac
 }
@@ -194,9 +194,9 @@ report_render() {
     # -------------------------------------------------------------------------
     # Cloud. Local success is never presented as cloud success.
     # -------------------------------------------------------------------------
-    printf '\n\n=== ONEDRIVE ===\n\n'
+    printf '\n\n=== DESTINO RCLONE ===\n\n'
     jq -r '
-        .modules["onedrive"] as $o
+        (.modules["cloud-upload"] // .modules["onedrive"]) as $o
         | if $o == null then "sem dados (upload nao executado)" else
             "Status:        \($o.status)",
             "Motivo:        \($o.reason_code // "-")",
@@ -209,11 +209,11 @@ report_render() {
     ' "$result"
 
     local verified
-    verified=$(jq -r '.modules["onedrive"].status // "AUSENTE"' "$result")
+    verified=$(jq -r '(.modules["cloud-upload"] // .modules["onedrive"]).status // "AUSENTE"' "$result")
     if [ "$verified" = "SUCCESS" ]; then
         printf '\nO arquivo foi verificado no destino e promovido ao nome final.\n'
     else
-        printf '\nATENCAO: nao existe copia verificada no OneDrive desta execucao.\n'
+        printf '\nATENCAO: nao existe copia verificada no destino rclone desta execucao.\n'
     fi
 
     # -------------------------------------------------------------------------

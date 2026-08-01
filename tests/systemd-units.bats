@@ -24,6 +24,16 @@ teardown() {
     ! grep -q '^\[Install\]$' "${REPO_ROOT}/systemd/backup.service"
 }
 
+@test "backup service does not require an rclone mount" {
+    ! grep -q 'rclone-onedrive' "${REPO_ROOT}/systemd/backup.service"
+    ! grep -Eq '^(After|Requires|Wants)=.*rclone' "${REPO_ROOT}/systemd/backup.service"
+}
+
+@test "V3 installer does not own provider-specific rclone mount units" {
+    source "${REPO_ROOT}/lib/deploy.sh"
+    [[ " ${DEPLOY_UNITS[*]} " != *"rclone-onedrive"* ]]
+}
+
 @test "backup and power-cycle schedules do not catch up after boot" {
     grep -q '^Persistent=false$' "${REPO_ROOT}/systemd/backup.timer"
     grep -q '^Persistent=false$' "${REPO_ROOT}/systemd/power-cycle.timer"

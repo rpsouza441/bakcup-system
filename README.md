@@ -1,8 +1,9 @@
 # Backup System V3
 
 Backup modular em Bash/systemd com estado estruturado, recuperação defensiva de
-Docker, snapshot rsync, arquivo local verificado, envio direto e verificado ao
-OneDrive, relatórios, watchdog e desligamento/despertar controlado.
+Docker, snapshot rsync, arquivo local verificado, envio direto e verificado a um
+destino configurável via rclone, relatórios, watchdog e desligamento/despertar
+controlado.
 
 ## Estado
 

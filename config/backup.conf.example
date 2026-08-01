@@ -49,15 +49,15 @@ ONEDRIVE_MOUNTS=(
 # =============================================================================
 # RETENÇÃO E LIMPEZA
 # =============================================================================
-# Separado entre local e remoto: o espaço local é o recurso escasso, o OneDrive
-# não. O mais recente NUNCA é removido, em nenhum dos dois, seja qual for a idade.
+# Separado entre local e remoto: o espaço local é o recurso escasso. O mais
+# recente NUNCA é removido, em nenhum dos dois, seja qual for a idade.
 TAR_RETENTION_DAYS_LOCAL=4    # Dias para manter TARs no disco local
-TAR_RETENTION_DAYS_REMOTE=7   # Dias para manter TARs no OneDrive
+TAR_RETENTION_DAYS_REMOTE=7   # Dias para manter TARs no remote
 DAILY_BACKUP_RETENTION=5      # Dias para manter pastas diárias do rsync
 LOG_RETENTION_DAYS=30         # Dias para manter logs
 
 # Idade a partir da qual um upload interrompido (.partial) é removido do
-# OneDrive. Existe para nunca apagar uma transferência em curso.
+# remote. Existe para nunca apagar uma transferência em curso.
 PARTIAL_MAX_AGE_HOURS=24
 
 # =============================================================================
@@ -72,14 +72,16 @@ ARCHIVE_DIR=""
 ARCHIVE_FORMAT="tar.gz"
 
 # =============================================================================
-# ONEDRIVE - V3
+# RCLONE REMOTE - V3
 # =============================================================================
-# O upload usa "rclone copyto" direto, NÃO o mount. Copiar para o mount retorna
-# quando os dados estão no cache local (--vfs-cache-mode writes), não quando
-# chegam ao OneDrive, o que tornava a verificação de tamanho da V2 inútil.
-ONEDRIVE_REMOTE="onedrive:"
-ONEDRIVE_PATH="SERVER-BACKUP"
-ONEDRIVE_PARTIAL_DIR=".partial"
+# O upload usa "rclone copyto" direto, NÃO o mount. Copiar para um mount pode
+# retornar quando os dados ainda estão no cache local (--vfs-cache-mode writes),
+# o que tornava a verificação de tamanho da V2 inútil.
+# Configure credentials separately with `rclone config`, then put only the
+# remote name and destination path here. Examples: gdrive:, onedrive:, s3:.
+RCLONE_REMOTE=""
+RCLONE_PATH="SERVER-BACKUP"
+RCLONE_PARTIAL_DIR=".partial"
 RCLONE_CONFIG_FILE="/root/.config/rclone/rclone.conf"
 
 # Teto do upload em segundos (4h). Não é um timeout de operação: as paradas são
@@ -94,7 +96,7 @@ UPLOAD_MAX_SECONDS=14400
 # Verificação profunda opcional: relê o arquivo local inteiro para recalcular o
 # hash. Desligada porque o rclone já verifica o checksum no fim de cada
 # transferência, e esta releitura cairia no disco degradado.
-ONEDRIVE_DEEP_VERIFY=0
+RCLONE_DEEP_VERIFY=0
 
 # =============================================================================
 # RSYNC

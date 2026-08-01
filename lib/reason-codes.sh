@@ -119,8 +119,21 @@ declare -gA BACKUP_REASON_CATALOG=(
     ["ARCHIVE_MANIFEST_FAILED"]="Could not write the archive manifest"
 
     # ---------------------------------------------------------------------
-    # OneDrive upload and verification (Phase 4)
+    # Provider-neutral rclone upload and verification (Phase 4)
     # ---------------------------------------------------------------------
+    ["CLOUD_RCLONE_MISSING"]="rclone is not installed"
+    ["CLOUD_REMOTE_NOT_CONFIGURED"]="No rclone remote was configured"
+    ["CLOUD_NO_ARCHIVE"]="No archive was produced, so there is nothing to upload"
+    ["CLOUD_REMOTE_UNREACHABLE"]="The rclone remote did not respond"
+    ["CLOUD_UPLOAD_FAILED"]="rclone reported a failed upload"
+    ["CLOUD_UPLOAD_TIMEOUT"]="Upload exceeded the configured ceiling"
+    ["CLOUD_REMOTE_MISSING"]="Uploaded object could not be found on the remote"
+    ["CLOUD_SIZE_MISMATCH"]="Remote size does not match the local archive"
+    ["CLOUD_VERIFY_FAILED"]="Remote verification failed; object left unpromoted"
+    ["CLOUD_PROMOTE_FAILED"]="Verified object could not be renamed to its final name"
+    ["CLOUD_MANIFEST_UPLOAD_FAILED"]="Archive was promoted but its manifest did not upload"
+
+    # Legacy aliases let historical result.json files remain renderable.
     ["ONEDRIVE_RCLONE_MISSING"]="rclone is not installed"
     ["ONEDRIVE_NO_ARCHIVE"]="No archive was produced, so there is nothing to upload"
     ["ONEDRIVE_REMOTE_UNREACHABLE"]="The rclone remote did not respond"

@@ -23,9 +23,6 @@ DEPLOY_UNITS=(
     backup-mail-retry.timer
     power-cycle.service
     power-cycle.timer
-    rclone-onedrive@.service
-    rclone-onedrive-immich.service
-    rclone-onedrive-jpb.service
 )
 
 deploy_log() {
@@ -65,7 +62,7 @@ deploy_validate_release() {
     [ -d "$release_dir" ] || { echo "Release directory is missing: $release_dir" >&2; return 1; }
     for required in \
         VERSION bin/backup-run bin/backupctl bin/docker-recover bin/power-cycle \
-        lib/config.sh systemd/backup.service systemd/backup.timer \
+        lib/config.sh modules/cloud-upload.sh systemd/backup.service systemd/backup.timer \
         systemd/power-cycle.service systemd/power-cycle.timer; do
         [ -f "$release_dir/$required" ] || {
             echo "Incomplete release: missing $required" >&2
@@ -80,7 +77,7 @@ deploy_validate_release() {
 
 deploy_validate_source() {
     local source_root="$1" required
-    for required in bin/backup-run bin/backupctl bin/docker-recover bin/power-cycle lib/config.sh systemd/backup.service systemd/backup.timer systemd/power-cycle.service systemd/power-cycle.timer README.md; do
+    for required in bin/backup-run bin/backupctl bin/docker-recover bin/power-cycle lib/config.sh modules/cloud-upload.sh systemd/backup.service systemd/backup.timer systemd/power-cycle.service systemd/power-cycle.timer README.md; do
         [ -f "$source_root/$required" ] || {
             echo "Source tree is missing $required" >&2
             return 1

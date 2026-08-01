@@ -107,7 +107,7 @@ set_module() {
 
 @test "acknowledgement is per code, not per module" {
     write_result SUCCESS SUCCESS FAILED SUCCESS
-    set_module onedrive FAILED ONEDRIVE_UPLOAD_FAILED ONEDRIVE_UPLOAD_FAILED
+    set_module cloud-upload FAILED CLOUD_UPLOAD_FAILED CLOUD_UPLOAD_FAILED
     REPORT_ACKNOWLEDGED_CODES="STORAGE_FSCK_UNCORRECTED"
 
     [ "$(severity_effective_dimension "$RESULT" cloud)" = "FAILED" ]
@@ -115,7 +115,7 @@ set_module() {
 
 @test "the overall status is the worst effective dimension" {
     write_result SUCCESS SUCCESS FAILED WARNING
-    set_module onedrive FAILED ONEDRIVE_UPLOAD_FAILED ONEDRIVE_UPLOAD_FAILED
+    set_module cloud-upload FAILED CLOUD_UPLOAD_FAILED CLOUD_UPLOAD_FAILED
     set_module docker-start WARNING DOCKER_CONTAINER_MISSING DOCKER_CONTAINER_MISSING
 
     [ "$(severity_overall "$RESULT")" = "FAILED" ]
@@ -151,7 +151,7 @@ set_module() {
 
 @test "only the failing dimension is named in the subject" {
     write_result SUCCESS SUCCESS FAILED SUCCESS
-    set_module onedrive FAILED ONEDRIVE_UPLOAD_FAILED ONEDRIVE_UPLOAD_FAILED
+    set_module cloud-upload FAILED CLOUD_UPLOAD_FAILED CLOUD_UPLOAD_FAILED
 
     subject=$(severity_subject "$RESULT" "srv1")
     [[ "$subject" == "[ERROR]"* ]]

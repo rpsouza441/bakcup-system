@@ -27,8 +27,8 @@ prepare_run() {
     module_set_result rsync "${1:-SUCCESS}" 0 "" "snapshot"
     module_register archive
     module_set_result archive "${2:-SUCCESS}" 0 "" "archive"
-    module_register onedrive
-    module_set_result onedrive "${3:-SUCCESS}" 0 "" "upload"
+    module_register cloud-upload
+    module_set_result cloud-upload "${3:-SUCCESS}" 0 "" "upload"
     # backup, archive, cloud, docker
     run_set_aggregate "${1:-SUCCESS}" "${2:-SUCCESS}" "${3:-SUCCESS}" "SUCCESS"
 }

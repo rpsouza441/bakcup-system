@@ -12,6 +12,13 @@ and `rtcwake`) and systemd tooling. Record the current V2 units and timer state,
 copy `/etc/backup-system` and email/rclone credentials to protected storage,
 and record the current Docker container list. Never add credentials to Git.
 
+Configure the desired provider separately with `sudo rclone config`. V3 does
+not create credentials or mounts. Set `RCLONE_REMOTE` (for example `gdrive:`),
+`RCLONE_PATH` and `RCLONE_CONFIG_FILE` in `backup.conf`, then confirm the remote
+with `sudo rclone lsd REMOTE: --max-depth 1 --config CONFIG_FILE`.
+Provider-specific mount units used by other applications are outside V3
+installer ownership and are neither replaced nor removed during cutover.
+
 On a disposable Linux host, run the safe verification first:
 
 ```bash
@@ -35,7 +42,8 @@ printed by the script. Obtain explicit approval immediately before that test.
 5. Run the installer, inspect `/opt/backup-system/current/VERSION`, and verify
    all installed units with `systemd-analyze verify`.
 6. Run one manual `backup.service` and confirm Docker recovery, the local
-   snapshot/archive, OneDrive size/checksum result and delivered email.
+   snapshot/archive, configured rclone remote size/checksum result and delivered
+   email.
 7. Apply the intended backup calendar with `backupctl apply-config`.
 8. Enable the backup timer as a distinct, reviewed action. Do not enable the
    power-cycle timer yet.
@@ -54,7 +62,7 @@ cycles pass. The installer never enables `power-cycle.timer`.
 Do not call the V3 rollout finished until seven consecutive real cycles have
 evidence in every column.
 
-| Cycle | Wake/time | Backup result | Docker recovered | Local archive verified | OneDrive verified | Email received | Operator/sign-off |
+| Cycle | Wake/time | Backup result | Docker recovered | Local archive verified | Rclone remote verified | Email received | Operator/sign-off |
 |------:|-----------|---------------|------------------|------------------------|-------------------|----------------|-------------------|
 | 1 | | | | | | | |
 | 2 | | | | | | | |
@@ -65,5 +73,5 @@ evidence in every column.
 | 7 | | | | | | | |
 
 Rollback triggers include failed Docker recovery, missing/invalid artifacts,
-unverified OneDrive uploads, missing reports, unexpected timer activation or a
+unverified remote uploads, missing reports, unexpected timer activation or a
 failed RTC wake. Stop timers and follow [recovery.md](recovery.md).

@@ -43,8 +43,9 @@ Phase 6 implementation is complete. The following remains deliberately deferred 
 | # | Description | Date | Commit | Directory |
 |---|-------------|------|--------|-----------|
 | 260801-h6m | Tornar destino rclone independente do provedor | 2026-08-01 | b152bee | [260801-h6m-tornar-destino-rclone-independente-do-pr](./quick/260801-h6m-tornar-destino-rclone-independente-do-pr/) |
+| 260801-md4 | Tornar configuracao de mounts rclone independente do provedor | 2026-08-01 | a0326c7 | [260801-md4-tornar-configuracao-de-mounts-rclone-ind](./quick/260801-md4-tornar-configuracao-de-mounts-rclone-ind/) |
 
-Last activity: 2026-08-01 - Completed quick task 260801-h6m: Tornar destino rclone independente do provedor
+Last activity: 2026-08-01 - Completed quick task 260801-md4: Tornar configuracao de mounts rclone independente do provedor
 
 ## Verification Notes (Phase 6)
 

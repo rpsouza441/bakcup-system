@@ -1,6 +1,6 @@
 [Unit]
 Description=Backup Report Generator
-Documentation=file:///opt/backup-system/README.md
+Documentation=file:///opt/backup-system/current/README.md
 After=network.target
 
 [Service]
@@ -8,7 +8,7 @@ Type=oneshot
 User=root
 Group=root
 
-ExecStart=/opt/backup-system/report-generator.sh
+ExecStart=/opt/backup-system/current/report-generator.sh
 
 # Timeout de 5 minutos
 TimeoutStartSec=300

@@ -1,0 +1,143 @@
+#!/bin/bash
+# Guarded RTC wake/poweroff command. Only an explicit `run` may request S5.
+
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=lib/config.sh
+source "$SCRIPT_DIR/lib/config.sh"
+config_load "$SCRIPT_DIR" || true
+config_apply_defaults
+
+BACKUP_RUNTIME_DIR="${BACKUP_RUNTIME_DIR:-/run/backup-system}"
+
+COMMAND=""
+SECONDS_OVERRIDE=""
+DRY_RUN=0
+
+usage() {
+    cat <<'EOF'
+Usage: power-cycle <check|show|test|run> [--seconds N] [--dry-run]
+
+  check  Validate privileges, rtcwake modes, interval and current RTC alarm
+  show   Display the current RTC alarm without changing it
+  test   Set an alarm with rtcwake mode "no"; does not suspend or power off
+  run    Sync disks, set an alarm and request rtcwake mode "off"
+
+The run command powers off the host. Use progressive tests and explicit
+operator approval before enabling its timer.
+EOF
+}
+
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        check|show|test|run)
+            [ -z "$COMMAND" ] || { echo "Only one command may be selected" >&2; exit 2; }
+            COMMAND="$1"
+            ;;
+        --seconds)
+            [ "$#" -ge 2 ] || { echo "--seconds requires a value" >&2; exit 2; }
+            SECONDS_OVERRIDE="$2"
+            shift
+            ;;
+        --dry-run) DRY_RUN=1 ;;
+        -h|--help) usage; exit 0 ;;
+        *) echo "Unknown option: $1" >&2; usage >&2; exit 2 ;;
+    esac
+    shift
+done
+
+[ -n "$COMMAND" ] || { usage; exit 2; }
+
+WAKE_SECONDS="${SECONDS_OVERRIDE:-$POWER_CYCLE_WAKE_SECONDS}"
+RTCWAKE_BIN="${RTCWAKE_BIN:-/usr/sbin/rtcwake}"
+SYNC_BIN="${SYNC_BIN:-/usr/bin/sync}"
+LOCK_FILE="${BACKUP_RUNTIME_DIR%/}/backup.lock"
+DOCKER_STATE="$POWER_CYCLE_DOCKER_STATE"
+
+validate_interval() {
+    [[ "$WAKE_SECONDS" =~ ^[0-9]+$ ]] || {
+        echo "POWER_CYCLE_INVALID_INTERVAL: $WAKE_SECONDS is not an integer" >&2
+        return 1
+    }
+    if [ "$WAKE_SECONDS" -lt "$POWER_CYCLE_MIN_SECONDS" ] || \
+        [ "$WAKE_SECONDS" -gt "$POWER_CYCLE_MAX_SECONDS" ]; then
+        echo "POWER_CYCLE_INVALID_INTERVAL: $WAKE_SECONDS is outside ${POWER_CYCLE_MIN_SECONDS}..${POWER_CYCLE_MAX_SECONDS}" >&2
+        return 1
+    fi
+}
+
+require_executable() {
+    local command_path="$1"
+    if [[ "$command_path" == */* ]]; then
+        [ -x "$command_path" ]
+    else
+        command -v "$command_path" >/dev/null 2>&1
+    fi
+}
+
+check_root() {
+    [ "${POWER_CYCLE_ALLOW_NON_ROOT:-0}" = "1" ] || [ "$(id -u)" -eq 0 ] || {
+        echo "POWER_CYCLE_ROOT_REQUIRED" >&2
+        return 1
+    }
+}
+
+check_mode() {
+    local mode="$1" modes
+    modes="$($RTCWAKE_BIN --list-modes)" || return 1
+    grep -qw "$mode" <<< "$modes" || {
+        echo "POWER_CYCLE_MODE_UNSUPPORTED: $mode" >&2
+        return 1
+    }
+}
+
+guard_and_lock() {
+    mkdir -p "$BACKUP_RUNTIME_DIR"
+    exec 9>"$LOCK_FILE"
+    flock -n 9 || {
+        echo "POWER_CYCLE_BACKUP_ACTIVE" >&2
+        return 1
+    }
+    if [ -s "$DOCKER_STATE" ]; then
+        echo "POWER_CYCLE_DOCKER_RECOVERY_PENDING" >&2
+        return 1
+    fi
+}
+
+case "$COMMAND" in
+    show)
+        require_executable "$RTCWAKE_BIN" || { echo "POWER_CYCLE_RTCWAKE_MISSING" >&2; exit 1; }
+        "$RTCWAKE_BIN" -m show
+        echo "POWER_CYCLE_SHOW_OK"
+        ;;
+    check)
+        check_root
+        validate_interval
+        require_executable "$RTCWAKE_BIN" || { echo "POWER_CYCLE_RTCWAKE_MISSING" >&2; exit 1; }
+        check_mode no
+        check_mode off
+        "$RTCWAKE_BIN" -m show
+        echo "POWER_CYCLE_CHECK_OK"
+        ;;
+    test|run)
+        check_root
+        validate_interval
+        require_executable "$RTCWAKE_BIN" || { echo "POWER_CYCLE_RTCWAKE_MISSING" >&2; exit 1; }
+        require_executable flock || { echo "POWER_CYCLE_FLOCK_MISSING" >&2; exit 1; }
+        mode=no
+        [ "$COMMAND" != "run" ] || mode=off
+        check_mode "$mode"
+        guard_and_lock
+        if [ "$DRY_RUN" = "1" ]; then
+            echo "POWER_CYCLE_DRY_RUN mode=$mode seconds=$WAKE_SECONDS"
+            exit 0
+        fi
+        if [ "$COMMAND" = "run" ]; then
+            require_executable "$SYNC_BIN" || { echo "POWER_CYCLE_SYNC_MISSING" >&2; exit 1; }
+            "$SYNC_BIN"
+        fi
+        "$RTCWAKE_BIN" -m "$mode" -s "$WAKE_SECONDS"
+        echo "POWER_CYCLE_${COMMAND^^}_OK"
+        ;;
+esac

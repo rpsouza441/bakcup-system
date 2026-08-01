@@ -1,6 +1,6 @@
 [Unit]
 Description=Tenta reenviar relatorios pendentes a cada 15 minutos
-Documentation=file:///opt/backup-system/README.md
+Documentation=file:///opt/backup-system/current/README.md
 
 [Timer]
 # Uma falha SMTP transitoria nao pode custar o relatorio do dia. O spool

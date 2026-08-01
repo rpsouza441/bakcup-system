@@ -1,6 +1,6 @@
 [Unit]
 Description=Verifica se o backup diario realmente aconteceu
-Documentation=file:///opt/backup-system/README.md
+Documentation=file:///opt/backup-system/current/README.md
 
 [Timer]
 OnCalendar=*-*-* 12:00:00

@@ -1,6 +1,6 @@
 [Unit]
 Description=Backup System Orchestrator
-Documentation=file:///opt/backup-system/README.md
+Documentation=file:///opt/backup-system/current/README.md
 After=network-online.target rclone-onedrive@SERVER-BACKUP.service
 Wants=network-online.target
 Requires=rclone-onedrive@SERVER-BACKUP.service
@@ -10,13 +10,13 @@ Type=oneshot
 User=root
 Group=root
 
-ExecStart=/opt/backup-system/bin/backup-run
+ExecStart=/opt/backup-system/current/bin/backup-run
 
 # Third layer of Docker protection, after the in-run finalizer and the trap.
 # Fires even when the run was killed or timed out, which is precisely when the
 # in-process paths cannot be relied on. It is a successful no-op when no
 # capture state is pending, so a clean run is never reported as failed.
-ExecStopPost=/opt/backup-system/bin/docker-recover --state /run/backup-system/docker-running.list
+ExecStopPost=/opt/backup-system/current/bin/docker-recover --state /run/backup-system/docker-running.list
 
 # Was 7200: that two-hour limit is what currently kills long runs mid-flight,
 # leaving containers stopped. Raised so the run finishes on its own terms.

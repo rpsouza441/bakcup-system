@@ -1,0 +1,14 @@
+[Unit]
+Description=Example schedule for guarded Backup System power cycle
+Documentation=file:///opt/backup-system/current/docs/deployment.md
+
+[Timer]
+# Example only. Installation deliberately leaves this timer disabled.
+OnCalendar=*-*-* 01:00:00
+Persistent=false
+AccuracySec=1min
+RandomizedDelaySec=0
+Unit=power-cycle.service
+
+[Install]
+WantedBy=timers.target

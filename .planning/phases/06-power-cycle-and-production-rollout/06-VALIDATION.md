@@ -1,9 +1,9 @@
 ---
 phase: 06
 slug: power-cycle-and-production-rollout
-status: draft
+status: passed-safe-host
 nyquist_compliant: true
-wave_0_complete: false
+wave_0_complete: true
 created: 2026-08-01
 ---
 
@@ -30,18 +30,18 @@ created: 2026-08-01
 
 | Task ID | Plan | Wave | Requirement | Threat Ref | Secure Behavior | Test Type | Automated Command | File Exists | Status |
 |---------|------|------|-------------|------------|-----------------|-----------|-------------------|-------------|--------|
-| 06-01-01 | 01 | 1 | DEP-01, DEP-02 | T-06-01..03 | dry-run purity, config preservation, safe release ID | integration | `bats tests/install.bats` | No - W0 | pending |
-| 06-01-02 | 01 | 1 | DEP-03 | T-06-07, T-06-08 | validated rollback and non-destructive uninstall | integration | `bats tests/install.bats` | No - W0 | pending |
-| 06-02-01 | 02 | 2 | PWR-01, PWR-02 | T-06-04..06 | no shutdown during backup/pending recovery; safe test modes | integration | `bats tests/power-cycle.bats` | No - W0 | pending |
-| 06-02-02 | 02 | 2 | TEST-05 | T-06-02, T-06-06 | units valid and timers disabled by default | integration | `bats tests/systemd-units.bats` | No - W0 | pending |
-| 06-02-03 | 02 | 2 | DEP-03 | T-06-01..08 | runbooks preserve production boundary | source/manual | `rg -n "dry-run|rollback|sete ciclos|seven cycles|produção|production" docs` | No - W0 | pending |
+| 06-01-01 | 01 | 1 | DEP-01, DEP-02 | T-06-01..03 | dry-run purity, config preservation, safe release ID | integration | `bats tests/install.bats` | Yes | passed |
+| 06-01-02 | 01 | 1 | DEP-03 | T-06-07, T-06-08 | validated rollback and non-destructive uninstall | integration | `bats tests/install.bats` | Yes | passed |
+| 06-02-01 | 02 | 2 | PWR-01, PWR-02 | T-06-04..06 | no shutdown during backup/pending recovery; safe test modes | integration | `bats tests/power-cycle.bats` | Yes | passed |
+| 06-02-02 | 02 | 2 | TEST-05 | T-06-02, T-06-06 | units valid and timers disabled by default | integration | `bats tests/systemd-units.bats` | Yes | passed |
+| 06-02-03 | 02 | 2 | DEP-03 | T-06-01..08 | runbooks preserve production boundary | source/manual | documentation keyword review | Yes | passed |
 
 ## Wave 0 Requirements
 
-- [ ] `tests/test_helper/deployment.bash` - isolated installation roots and host-command call logs.
-- [ ] `tests/fixtures/bin-stub/rtcwake` - deterministic modes and failure injection.
-- [ ] `tests/fixtures/bin-stub/sync` - ordering assertion without flushing the host.
-- [ ] `tests/install.bats`, `tests/power-cycle.bats`, `tests/systemd-units.bats` - Phase 6 coverage.
+- [x] `tests/test_helper/deployment.bash` - isolated installation roots and host-command call logs.
+- [x] `tests/fixtures/bin-stub/rtcwake` - deterministic modes and failure injection.
+- [x] `tests/fixtures/bin-stub/sync` - ordering assertion without flushing the host.
+- [x] `tests/install.bats`, `tests/power-cycle.bats`, `tests/systemd-units.bats` - Phase 6 coverage.
 
 ## Manual-Only Verifications
 
@@ -60,4 +60,6 @@ created: 2026-08-01
 - [x] Expected automated feedback latency is below 120 seconds.
 - [x] `nyquist_compliant: true` is set.
 
-**Approval:** pending execution and disposable-VPS checks
+**Approval:** implementation and safe disposable-host checks passed. Real S5
+off/wake, production cutover, and seven-cycle sign-off remain separate explicit
+operator checkpoints.

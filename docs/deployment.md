@@ -1,0 +1,69 @@
+# Deployment and seven-cycle validation
+
+Phase 6 being code-complete does **not** mean V3 has been installed in
+production. Production cutover, timer activation and seven successful real
+cycles are three separate approvals. Discuss the production server before
+executing any command there.
+
+## Prerequisites and backup
+
+Install Bash, Bats, ShellCheck, jq, rsync, rclone, msmtp, util-linux (`flock`
+and `rtcwake`) and systemd tooling. Record the current V2 units and timer state,
+copy `/etc/backup-system` and email/rclone credentials to protected storage,
+and record the current Docker container list. Never add credentials to Git.
+
+On a disposable Linux host, run the safe verification first:
+
+```bash
+sudo tests/real-phase6-check.sh
+```
+
+The default command cannot call `rtcwake -m off`. A real five-minute S5 test
+requires both `--rtcwake-off-test` and the exact confirmation environment value
+printed by the script. Obtain explicit approval immediately before that test.
+
+## Production cutover checklist (deferred)
+
+1. Confirm a maintenance window and that rollback to the server's V2 copy is
+   available.
+2. Back up configuration and capture `systemctl is-enabled`/`is-active` for all
+   V2 units.
+3. Run `sudo ./install.sh --dry-run --release-id RELEASE_ID` and review every
+   reported mutation.
+4. Resolve any enabled `backup.service` conflict. `--retire-v2` is permitted
+   only at the approved cutover; it does not enable V3.
+5. Run the installer, inspect `/opt/backup-system/current/VERSION`, and verify
+   all installed units with `systemd-analyze verify`.
+6. Run one manual `backup.service` and confirm Docker recovery, the local
+   snapshot/archive, OneDrive size/checksum result and delivered email.
+7. Apply the intended backup calendar with `backupctl apply-config`.
+8. Enable the backup timer as a distinct, reviewed action. Do not enable the
+   power-cycle timer yet.
+
+## Progressive RTC test
+
+Run `power-cycle check`, then `power-cycle show`, then
+`power-cycle test --seconds 300`. Confirm the alarm without a shutdown. Only in
+an approved window run `power-cycle run --seconds 300`, observe shutdown and
+wake, and verify Docker and backup state afterward. Firmware support for S5
+wake varies; keep the existing BIOS/cron startup fallback until seven real
+cycles pass. The installer never enables `power-cycle.timer`.
+
+## Seven-cycle evidence
+
+Do not call the V3 rollout finished until seven consecutive real cycles have
+evidence in every column.
+
+| Cycle | Wake/time | Backup result | Docker recovered | Local archive verified | OneDrive verified | Email received | Operator/sign-off |
+|------:|-----------|---------------|------------------|------------------------|-------------------|----------------|-------------------|
+| 1 | | | | | | | |
+| 2 | | | | | | | |
+| 3 | | | | | | | |
+| 4 | | | | | | | |
+| 5 | | | | | | | |
+| 6 | | | | | | | |
+| 7 | | | | | | | |
+
+Rollback triggers include failed Docker recovery, missing/invalid artifacts,
+unverified OneDrive uploads, missing reports, unexpected timer activation or a
+failed RTC wake. Stop timers and follow [recovery.md](recovery.md).

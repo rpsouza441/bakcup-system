@@ -1,6 +1,6 @@
 [Unit]
 Description=Agenda diaria do backup
-Documentation=file:///opt/backup-system/README.md
+Documentation=file:///opt/backup-system/current/README.md
 
 [Timer]
 # Valor apenas de exemplo. O horario real vem de BACKUP_ON_CALENDAR na

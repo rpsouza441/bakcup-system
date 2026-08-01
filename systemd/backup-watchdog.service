@@ -1,6 +1,6 @@
 [Unit]
 Description=Watchdog do backup (execucao ausente, travada ou Docker pendente)
-Documentation=file:///opt/backup-system/README.md
+Documentation=file:///opt/backup-system/current/README.md
 
 [Service]
 Type=oneshot
@@ -10,7 +10,7 @@ Group=root
 # Sai com 1 quando encontra algo a reportar, o que e informacao e nao falha
 # operacional. SuccessExitStatus evita que o journal marque o watchdog como
 # quebrado justamente quando ele funcionou.
-ExecStart=/opt/backup-system/bin/backup-watchdog
+ExecStart=/opt/backup-system/current/bin/backup-watchdog
 SuccessExitStatus=0 1
 
 TimeoutStartSec=5min

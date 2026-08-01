@@ -50,11 +50,11 @@
 
 ### Power Cycle and Deployment
 
-- [ ] **PWR-01**: Operator can test `rtcwake` without shutdown before enabling production power cycle.
-- [ ] **PWR-02**: Power-cycle timer schedules relative wake and shutdown only when backup is not active.
-- [ ] **DEP-01**: Installer supports dry-run and preserves existing config.
-- [ ] **DEP-02**: Installed version/commit is recorded for rollback.
-- [ ] **DEP-03**: Rollback path is documented and tested.
+- [x] **PWR-01**: Operator can test `rtcwake` without shutdown before enabling production power cycle.
+- [x] **PWR-02**: Power-cycle timer schedules relative wake and shutdown only when backup is not active.
+- [x] **DEP-01**: Installer supports dry-run and preserves existing config.
+- [x] **DEP-02**: Installed version/commit is recorded for rollback.
+- [x] **DEP-03**: Rollback path is documented and tested.
 
 ### Verification
 
@@ -62,7 +62,7 @@
 - [ ] **TEST-02**: Tests cover Docker restore after `SIGTERM` and timeout-like stop.
 - [ ] **TEST-03**: Tests cover OneDrive upload partial/final promotion logic.
 - [ ] **TEST-04**: Tests cover report status for local success but cloud failure.
-- [ ] **TEST-05**: systemd units pass verification before install.
+- [x] **TEST-05**: systemd units pass verification before install.
 
 ## v2 Requirements
 
@@ -118,16 +118,16 @@
 | SCH-01 | Phase 5 | Pending |
 | SCH-02 | Phase 5 | Pending |
 | SCH-03 | Phase 5 | Pending |
-| PWR-01 | Phase 6 | Pending |
-| PWR-02 | Phase 6 | Pending |
-| DEP-01 | Phase 6 | Pending |
-| DEP-02 | Phase 6 | Pending |
-| DEP-03 | Phase 6 | Pending |
+| PWR-01 | Phase 6 | Complete |
+| PWR-02 | Phase 6 | Complete |
+| DEP-01 | Phase 6 | Complete |
+| DEP-02 | Phase 6 | Complete |
+| DEP-03 | Phase 6 | Complete |
 | TEST-01 | Phase 1 | Pending |
 | TEST-02 | Phase 2 | Pending |
 | TEST-03 | Phase 4 | Pending |
 | TEST-04 | Phase 5 | Pending |
-| TEST-05 | Phase 6 | Pending |
+| TEST-05 | Phase 6 | Complete |
 
 **Coverage:**
 - v1 requirements: 38 total

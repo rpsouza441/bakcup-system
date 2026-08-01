@@ -1,6 +1,6 @@
 [Unit]
 Description=Backup Report Timer (daily at 09:00)
-Documentation=file:///opt/backup-system/README.md
+Documentation=file:///opt/backup-system/current/README.md
 
 [Timer]
 # Executar todo dia às 09:00

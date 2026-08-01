@@ -3,35 +3,46 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 current_phase: Phase 6 - Power Cycle and Production Rollout
-status: ready_to_execute
-last_updated: "2026-08-01T13:34:46.196Z"
+status: implementation_complete
+last_updated: "2026-08-01T12:04:52-03:00"
 progress:
   total_phases: 6
-  completed_phases: 5
+  completed_phases: 6
   total_plans: 7
-  completed_plans: 5
-  percent: 83
+  completed_plans: 7
+  percent: 100
 ---
 
 # GSD State: Backup System V3
 
 **Initialized:** 2026-07-14
-**Status:** Ready to execute
-**Current Phase:** Phase 6 - Power Cycle and Production Rollout (Phases 1-5 complete and verified; 2 plans ready)
+**Status:** V3 implementation complete; production rollout not started
+**Current Phase:** Phase 6 - implementation and safe host verification complete
 
 ## Project Reference
 
 See: `.planning/PROJECT.md` (updated 2026-07-14)
 
 **Core value:** The backup run must never leave services in an unsafe state, and every reported backup result must reflect verified local and remote artifacts.
-**Current focus:** Phase 5 complete and verified. The whole V3 pipeline now exists end to end: the report is generated from `result.json` instead of grepping logs, email is a finalizer that runs for every outcome (including a crashed run), SMTP failure spools and retries instead of losing the notification, severity is operator-tunable through `REPORT_ACKNOWLEDGED_CODES`, and execution is driven by `backup.timer` at a fixed hour rather than by boot.
+**Current focus:** All six implementation phases are complete. The next work is a separately approved production cutover: retire V2, install V3, validate real disks/OneDrive/email, activate only the approved timers, and collect seven consecutive successful cycles.
 
-Next is Phase 6 (Power Cycle and Production Rollout) — the last phase. It carries everything deliberately deferred to deployment:
+Phase 6 implementation is complete. The following remains deliberately deferred to production deployment:
 
 - **Disabling V2** (D-112 / user: "na implementacao do v3 vai ser necessario desativar o v2"). The repo units no longer boot-enable anything, but the live `backup.service` on the server is still V2's and still enabled.
 - **`systemctl enable backup.timer` on the real host**, plus `backupctl apply-config` to set the operator's chosen hour.
 - **The paths that have only ever run against stubs**: real UUID mounting, real `fsck` on the degraded destination disks, real `smartctl` output for those drives, real OneDrive credentials and a timed real upload (to replace the `UPLOAD_MAX_SECONDS=14400` guess), and a real SMTP send to the operator's inbox.
 - **Rollback**, since V2 must stay recoverable until V3 has produced a few good runs.
+
+## Verification Notes (Phase 6)
+
+Verified on a disposable Ubuntu 24.04 VPS. **310/310 Bats tests pass**, ShellCheck is clean, and Bash syntax validation passes. The 25 Phase 6 tests cover dry-run purity, config preservation, immutable releases, rollback, non-destructive uninstall, lock/Docker shutdown guards, RTC modes, and disabled-by-default timers.
+
+- Real `systemd-analyze verify` passed for the complete installed unit set. Two isolated releases were installed under `/tmp`, `current` rolled back atomically, executable modes and `VERSION` were verified, and uninstall preserved release history. `systemctl` was stubbed, so no real unit or timer was activated.
+- Real `rtcwake` capability/show and `rtcwake -m no -s 300` passed. No shutdown occurred. The destructive `-m off` test remains an explicit separate approval.
+- Installer validation was corrected to verify candidate unit command paths before switching `current`; explicit `BACKUP_CONFIG` is now authoritative and cannot silently fall through to host `/etc` configuration.
+- Test isolation incident: the Windows-created bundle lost the executable bit on the Docker stub, so an early validation run reached the disposable host's real Docker and restarted containers. All previously running containers recovered; the pre-existing exited migration container remained exited. The helper now copies the stub into each test directory and forces mode `0755`, preventing fallback to the host Docker binary.
+
+**Not performed:** production V2 retirement, production V3 installation, timer activation, real disk/OneDrive/email validation, destructive RTC off/wake, and the seven-cycle production sign-off.
 
 **The decision that shaped Phase 5 (D-98/D-99):** severity is operator-tunable. Known conditions must stop escalating the subject, or a daily failure email on a server with permanently degraded disks stops being read. But acknowledged codes are suppressed *only* in the subject and severity computation, never in the report body, where they appear under known conditions. Hiding them would conceal a failing disk.
 

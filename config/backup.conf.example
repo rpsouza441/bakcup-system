@@ -147,6 +147,11 @@ CLEANUP_MIN_KEEP_DAILY=2
 # estabilizarem.
 BACKUP_ON_CALENDAR="*-*-* 06:30:00"
 
+# Tempo entre o desligamento controlado e o despertar por RTC (5 horas).
+# O comando limita o valor a 300..86400 segundos. Nao habilite o timer de
+# power-cycle antes dos testes progressivos descritos em docs/deployment.md.
+POWER_CYCLE_WAKE_SECONDS=18000
+
 # =============================================================================
 # PREFLIGHT (V3)
 # =============================================================================

@@ -18,6 +18,10 @@ if [ "${STUB_SYSTEMCTL_FAIL:-0}" = "1" ]; then
 fi
 
 case "${1:-}" in
+    is-enabled)
+        [ "${STUB_SYSTEMCTL_ENABLED_STATE:-disabled}" = "enabled" ] && exit 0
+        exit 1
+        ;;
     is-active)
         echo "${STUB_SYSTEMCTL_ACTIVE_STATE:-inactive}"
         [ "${STUB_SYSTEMCTL_ACTIVE_STATE:-inactive}" = "active" ] && exit 0

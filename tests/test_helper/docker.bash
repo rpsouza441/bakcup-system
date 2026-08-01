@@ -11,7 +11,15 @@ DOCKER_STUB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../fixtures/docker-stub" &
 export DOCKER_STUB_DIR
 
 docker_test_setup() {
-    export PATH="${DOCKER_STUB_DIR}:${PATH}"
+    # Copy into the per-test directory and set the executable bit explicitly.
+    # Git checkouts made from Windows can carry the fixture as 0644; pointing
+    # PATH at that file would silently fall through to the host's real Docker
+    # CLI, which is unacceptable even on a disposable validation host.
+    export DOCKER_TEST_BIN="${TEST_TMP_DIR}/docker-bin"
+    mkdir -p "$DOCKER_TEST_BIN"
+    cp "${DOCKER_STUB_DIR}/docker" "$DOCKER_TEST_BIN/docker"
+    chmod 0755 "$DOCKER_TEST_BIN/docker"
+    export PATH="${DOCKER_TEST_BIN}:${PATH}"
     export DOCKER_STUB_STATE="${TEST_TMP_DIR}/docker-state"
     export DOCKER_STUB_LOG="${TEST_TMP_DIR}/docker-calls.log"
     export DOCKER_STATE_FILE="${BACKUP_RUNTIME_DIR}/docker-running.list"

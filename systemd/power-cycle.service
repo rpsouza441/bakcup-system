@@ -1,0 +1,13 @@
+[Unit]
+Description=Guarded Backup System power cycle
+Documentation=file:///opt/backup-system/current/docs/deployment.md
+After=backup.service
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+ExecStart=/opt/backup-system/current/bin/power-cycle run
+TimeoutStartSec=10min
+StandardOutput=append:/var/log/backup-system/power-cycle.log
+StandardError=append:/var/log/backup-system/power-cycle.log

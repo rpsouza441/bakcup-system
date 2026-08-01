@@ -8,7 +8,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CONFIG_FILE="${SCRIPT_DIR}/config/backup.conf"
 
 if [ -f "$CONFIG_FILE" ]; then
-    source "$CONFIG_FILE"
+# shellcheck disable=SC1090  # operator-selected configuration path
+source "$CONFIG_FILE"
 else
     echo "ERRO: Arquivo de configuração não encontrado: $CONFIG_FILE" >&2
     exit 1
@@ -29,7 +30,8 @@ mkdir -p "$LOG_DIR"
 
 # Log com timestamp
 log() {
-    local timestamp=$(date +"[%Y-%m-%d %H:%M:%S]")
+    local timestamp
+    timestamp=$(date +"[%Y-%m-%d %H:%M:%S]")
     echo "$timestamp $1" | tee -a "$LOG_FILE"
 }
 
@@ -59,7 +61,7 @@ check_uuid_exists() {
     local interval=${UUID_CHECK_INTERVAL:-10}
     local attempt=0
     
-    while [ $attempt -lt $max_attempts ]; do
+    while [ "$attempt" -lt "$max_attempts" ]; do
         if [ -n "$(blkid -U "$uuid" 2>/dev/null)" ]; then
             return 0
         fi

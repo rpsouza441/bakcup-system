@@ -35,7 +35,13 @@ BACKUP_CONFIG_REQUIRED_KEYS="DATA_SOURCE DATA_DEST"
 config_candidate_paths() {
     local repo_root="${1:-}"
 
-    [ -n "${BACKUP_CONFIG:-}" ] && printf '%s\n' "$BACKUP_CONFIG"
+    # An explicit override is authoritative. Falling through to /etc when the
+    # requested file is absent can make a test or recovery command silently
+    # consume the host's production configuration instead.
+    if [ -n "${BACKUP_CONFIG:-}" ]; then
+        printf '%s\n' "$BACKUP_CONFIG"
+        return 0
+    fi
     printf '%s\n' "/etc/backup-system/backup.conf"
     [ -n "$repo_root" ] && printf '%s\n' "${repo_root}/config/backup.conf"
     return 0
@@ -157,6 +163,16 @@ config_apply_defaults() {
     # and silence is indistinguishable from success (D-101).
     WATCHDOG_MAX_AGE_HOURS="${WATCHDOG_MAX_AGE_HOURS:-26}"
     WATCHDOG_STALE_RUN_HOURS="${WATCHDOG_STALE_RUN_HOURS:-8}"
+
+    # --- Controlled power cycle (Phase 6) -----------------------------------
+    # Five hours by default: the host can power off after its nightly work and
+    # wake for the next cycle. Firmware support for rtcwake mode "off" must be
+    # proven progressively before the timer is enabled.
+    POWER_CYCLE_WAKE_SECONDS="${POWER_CYCLE_WAKE_SECONDS:-18000}"
+    POWER_CYCLE_MIN_SECONDS="${POWER_CYCLE_MIN_SECONDS:-300}"
+    POWER_CYCLE_MAX_SECONDS="${POWER_CYCLE_MAX_SECONDS:-86400}"
+    RTCWAKE_BIN="${RTCWAKE_BIN:-/usr/sbin/rtcwake}"
+    POWER_CYCLE_DOCKER_STATE="${POWER_CYCLE_DOCKER_STATE:-${BACKUP_RUNTIME_DIR:-/run/backup-system}/docker-running.list}"
 
     # Free-space floor on DATA_DEST. Replaces V2's "1.5x the du of the source"
     # rule (D-62). The default is provisional until the real capacity of the

@@ -1,6 +1,6 @@
 [Unit]
 Description=Reenvia relatorios de backup que nao foram entregues
-Documentation=file:///opt/backup-system/README.md
+Documentation=file:///opt/backup-system/current/README.md
 After=network-online.target
 Wants=network-online.target
 
@@ -9,7 +9,7 @@ Type=oneshot
 User=root
 Group=root
 
-ExecStart=/opt/backup-system/bin/backupctl flush-spool
+ExecStart=/opt/backup-system/current/bin/backupctl flush-spool
 
 TimeoutStartSec=10min
 

@@ -1,0 +1,33 @@
+#!/bin/bash
+# Stub: timedatectl show -p NTPSynchronized --value
+#
+# $STUB_NTP_SYNCED controls the answer:
+#   yes            always synchronised
+#   no             never synchronised
+#   after:<n>      unsynchronised for the first <n> calls, then synchronised,
+#                  which is how the bounded wait loop gets exercised
+set -uo pipefail
+
+[ -n "${STUB_CALL_LOG:-}" ] && printf 'timedatectl %s\n' "$*" >> "$STUB_CALL_LOG"
+
+mode="${STUB_NTP_SYNCED:-yes}"
+
+case "$mode" in
+    yes) echo "yes" ;;
+    no) echo "no" ;;
+    after:*)
+        threshold="${mode#after:}"
+        counter_file="${STUB_NTP_COUNTER:-/tmp/stub-ntp-counter}"
+        count=0
+        [ -f "$counter_file" ] && count=$(<"$counter_file")
+        count=$((count + 1))
+        printf '%s\n' "$count" > "$counter_file"
+        if [ "$count" -gt "$threshold" ]; then
+            echo "yes"
+        else
+            echo "no"
+        fi
+        ;;
+    *) echo "yes" ;;
+esac
+exit 0

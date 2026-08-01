@@ -1,0 +1,22 @@
+#!/bin/bash
+# Stub: blkid -U <uuid> -> device path.
+# Known UUIDs come from $STUB_BLKID_MAP, lines "<uuid> <device>".
+# An empty result plus exit 2 is how real blkid reports an unknown UUID.
+set -uo pipefail
+
+[ -n "${STUB_CALL_LOG:-}" ] && printf 'blkid %s\n' "$*" >> "$STUB_CALL_LOG"
+
+if [ "${1:-}" = "-U" ]; then
+    uuid="${2:-}"
+    map="${STUB_BLKID_MAP:-}"
+    if [ -n "$map" ] && [ -f "$map" ]; then
+        dev=$(awk -v u="$uuid" '$1 == u { print $2; exit }' "$map")
+        if [ -n "$dev" ]; then
+            printf '%s\n' "$dev"
+            exit 0
+        fi
+    fi
+    exit 2
+fi
+
+exit 0

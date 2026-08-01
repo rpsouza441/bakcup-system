@@ -1,0 +1,84 @@
+#!/bin/bash
+# =============================================================================
+# Stub: smartctl --scan / -H / -A / -x
+# =============================================================================
+#
+# Devices come from $STUB_SMART_DEVICES, one per line:
+#
+#     <device> <type> <health> <realloc> <pending> <offline_unc> <temp>
+#
+# e.g.  /dev/sda sat PASSED 0 200 200 42
+#       /dev/nvme0 nvme PASSED 0 0 0 38
+#
+# Reproduces the two output shapes the real module has to parse: classic
+# SATA/SAS attribute tables and NVMe health pages.
+# =============================================================================
+set -uo pipefail
+
+[ -n "${STUB_CALL_LOG:-}" ] && printf 'smartctl %s\n' "$*" >> "$STUB_CALL_LOG"
+
+DEVICES="${STUB_SMART_DEVICES:-}"
+
+device_row() {
+    [ -n "$DEVICES" ] && [ -f "$DEVICES" ] || return 1
+    awk -v d="$1" '$1 == d { print; exit }' "$DEVICES"
+}
+
+if [ "${1:-}" = "--scan" ]; then
+    if [ -n "$DEVICES" ] && [ -f "$DEVICES" ]; then
+        while read -r dev type _rest; do
+            [ -n "${dev:-}" ] || continue
+            printf '%s -d %s # %s, ATA device\n' "$dev" "$type" "$dev"
+        done < "$DEVICES"
+    fi
+    exit 0
+fi
+
+mode=""
+device=""
+while [ $# -gt 0 ]; do
+    case "$1" in
+        -H) mode="health"; shift ;;
+        -A) mode="attrs"; shift ;;
+        -x) mode="xall"; shift ;;
+        -d) shift 2 ;;
+        -*) shift ;;
+        *) device="$1"; shift ;;
+    esac
+done
+
+row=$(device_row "$device") || { echo "Device open failed" >&2; exit 2; }
+read -r _dev type health realloc pending offline_unc temp <<< "$row"
+
+case "$mode" in
+    health)
+        if [ "$type" = "nvme" ]; then
+            printf 'SMART Health Status: %s\n' "$health"
+        else
+            printf 'SMART overall-health self-assessment test result: %s\n' "$health"
+        fi
+        ;;
+    attrs)
+        cat <<EOF
+ID# ATTRIBUTE_NAME          FLAG     VALUE WORST THRESH TYPE      UPDATED  WHEN_FAILED RAW_VALUE
+  5 Reallocated_Sector_Ct   0x0033   100   100   010    Pre-fail  Always       -       $realloc
+197 Current_Pending_Sector  0x0012   100   100   000    Old_age   Always       -       $pending
+198 Offline_Uncorrectable   0x0010   100   100   000    Old_age   Offline      -       $offline_unc
+194 Temperature_Celsius     0x0022   100   100   000    Old_age   Always       -       $temp
+EOF
+        ;;
+    xall)
+        cat <<EOF
+SMART/Health Information (NVMe Log 0x02)
+Critical Warning:                   0x00
+Composite Temperature:              $temp Celsius
+Media and Data Integrity Errors:    $offline_unc
+Error Information Log Entries:      $pending
+EOF
+        ;;
+    *)
+        echo "smartctl stub: unsupported invocation" >&2
+        exit 1
+        ;;
+esac
+exit 0

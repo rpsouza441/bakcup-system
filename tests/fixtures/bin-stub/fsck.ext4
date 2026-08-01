@@ -1,0 +1,27 @@
+#!/bin/bash
+# Stub: fsck.ext4 -y <device>
+#
+# Exit code per device comes from $STUB_FSCK_CODES, lines "<device> <code>".
+# Defaults to 0. The interesting cases are 1 (repaired), 2 (repaired, reboot
+# advised), 4 (uncorrected errors remain - a failing disk) and >=8
+# (operational failure).
+set -uo pipefail
+
+[ -n "${STUB_CALL_LOG:-}" ] && printf 'fsck.ext4 %s\n' "$*" >> "$STUB_CALL_LOG"
+
+device=""
+for arg in "$@"; do
+    case "$arg" in
+        -*) ;;
+        *) device="$arg" ;;
+    esac
+done
+
+code=0
+if [ -n "${STUB_FSCK_CODES:-}" ] && [ -f "$STUB_FSCK_CODES" ]; then
+    found=$(awk -v d="$device" '$1 == d { print $2; exit }' "$STUB_FSCK_CODES")
+    [ -n "$found" ] && code="$found"
+fi
+
+echo "fsck.ext4: stub run on $device (exit $code)"
+exit "$code"

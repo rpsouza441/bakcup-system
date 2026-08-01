@@ -49,9 +49,52 @@ ONEDRIVE_MOUNTS=(
 # =============================================================================
 # RETENÇÃO E LIMPEZA
 # =============================================================================
-TAR_RETENTION_DAYS=7       # Dias para manter TARs
-DAILY_BACKUP_RETENTION=5   # Dias para manter pastas diárias do rsync  
-LOG_RETENTION_DAYS=60      # Dias para manter logs
+# Separado entre local e remoto: o espaço local é o recurso escasso, o OneDrive
+# não. O mais recente NUNCA é removido, em nenhum dos dois, seja qual for a idade.
+TAR_RETENTION_DAYS_LOCAL=4    # Dias para manter TARs no disco local
+TAR_RETENTION_DAYS_REMOTE=7   # Dias para manter TARs no OneDrive
+DAILY_BACKUP_RETENTION=5      # Dias para manter pastas diárias do rsync
+LOG_RETENTION_DAYS=30         # Dias para manter logs
+
+# Idade a partir da qual um upload interrompido (.partial) é removido do
+# OneDrive. Existe para nunca apagar uma transferência em curso.
+PARTIAL_MAX_AGE_HOURS=24
+
+# =============================================================================
+# ARQUIVO (TAR) - V3
+# =============================================================================
+# Onde o TAR é criado. Vazio = usa DATA_DEST. Aponte para outro disco se quiser
+# separar o snapshot da cópia comprimida; ambos competem pelo MIN_FREE_GB.
+ARCHIVE_DIR=""
+
+# tar.gz mantém compatibilidade máxima para recuperação manual, inclusive no
+# Windows. tar.zst é mais rápido mas exige suporte a zstd na recuperação.
+ARCHIVE_FORMAT="tar.gz"
+
+# =============================================================================
+# ONEDRIVE - V3
+# =============================================================================
+# O upload usa "rclone copyto" direto, NÃO o mount. Copiar para o mount retorna
+# quando os dados estão no cache local (--vfs-cache-mode writes), não quando
+# chegam ao OneDrive, o que tornava a verificação de tamanho da V2 inútil.
+ONEDRIVE_REMOTE="onedrive:"
+ONEDRIVE_PATH="SERVER-BACKUP"
+ONEDRIVE_PARTIAL_DIR=".partial"
+RCLONE_CONFIG_FILE="/root/.config/rclone/rclone.conf"
+
+# Teto do upload em segundos (4h). Não é um timeout de operação: as paradas são
+# detetadas pelo próprio rclone (--timeout 300s), e este valor existe só para
+# que uma transferência travada não corra indefinidamente.
+#
+# IMPORTANTE: tem de ser MENOR que o TimeoutStartSec do systemd/backup.service
+# (6h), senão o systemd mata a execução primeiro e este teto nunca é atingido.
+# Rever depois de observar uma duração real de upload.
+UPLOAD_MAX_SECONDS=14400
+
+# Verificação profunda opcional: relê o arquivo local inteiro para recalcular o
+# hash. Desligada porque o rclone já verifica o checksum no fim de cada
+# transferência, e esta releitura cairia no disco degradado.
+ONEDRIVE_DEEP_VERIFY=0
 
 # =============================================================================
 # RSYNC
@@ -64,6 +107,59 @@ RSYNC_EXCLUDE_FILE="/caminho/destino/backup/EXCLUDE"
 # DOCKER
 # =============================================================================
 DOCKER_STOP_TIMEOUT=10     # Segundos para aguardar containers pararem
+
+# Segundos de espera após o start antes de verificar se o container ficou de pé.
+# Um "docker start" com exit 0 nao prova nada: o container pode morrer logo
+# depois. A verificacao real é o estado "running" após esta espera.
+DOCKER_START_SETTLE_SECONDS=10
+
+# Tentativas de start por container. Containers que morreram porque uma
+# dependencia ainda estava a subir normalmente recuperam na segunda tentativa,
+# e é por isso que nao existe ordenacao explicita de arranque.
+DOCKER_RESTORE_ATTEMPTS=3
+
+# Segundos entre tentativas. O ultimo valor repete-se se houver mais
+# tentativas do que intervalos configurados.
+DOCKER_RESTORE_BACKOFF="5 15 30"
+
+# =============================================================================
+# ESPACO E LIMPEZA PREVENTIVA (V3)
+# =============================================================================
+# Espaco livre minimo em GB no destino. Substitui a regra antiga de exigir
+# 1.5x o "du" da origem, que percorria a arvore toda sem timeout.
+# ATENCAO: confirmar este valor contra a capacidade real do disco de destino.
+MIN_FREE_GB=50
+
+# Pastas incrementais datadas que a limpeza preventiva nunca remove.
+# A pasta "Atual" nunca é removida, independentemente deste valor.
+CLEANUP_MIN_KEEP_DAILY=2
+
+# =============================================================================
+# AGENDAMENTO (V3)
+# =============================================================================
+# Horário do backup. NÃO edite o unit file à mão: rode
+#   sudo backupctl apply-config
+# que valida a expressão com "systemd-analyze calendar" antes de escrever o
+# drop-in. Uma expressão inválida gera um timer que nunca dispara, o que é
+# indistinguível de um timer funcionando até o backup ser necessário.
+#
+# Default 06:30 dá 30 minutos após o boot para rede, Docker, discos USB e NTP
+# estabilizarem.
+BACKUP_ON_CALENDAR="*-*-* 06:30:00"
+
+# =============================================================================
+# PREFLIGHT (V3)
+# =============================================================================
+# Segundos de espera pela sincronizacao NTP antes de desistir. O relogio errado
+# nao pode gerar artefatos com datas absurdas.
+NTP_WAIT_SECONDS=120
+
+# Numero maximo de ficheiros listados individualmente quando o rsync reporta
+# erros por ficheiro. Acima disto o resultado registra apenas a contagem.
+RSYNC_MAX_ISSUE_FILES=50
+
+# Temperatura (C) a partir da qual o SMART gera alerta.
+SMART_TEMP_WARN=55
 
 # =============================================================================
 # TIMEOUTS

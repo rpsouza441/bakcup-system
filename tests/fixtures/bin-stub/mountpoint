@@ -1,0 +1,25 @@
+#!/bin/bash
+# Stub: mountpoint [-q] <path>
+# A path counts as a mount point when it is listed in $STUB_MOUNTED.
+set -uo pipefail
+
+[ -n "${STUB_CALL_LOG:-}" ] && printf 'mountpoint %s\n' "$*" >> "$STUB_CALL_LOG"
+
+quiet=0
+path=""
+for arg in "$@"; do
+    case "$arg" in
+        -q) quiet=1 ;;
+        -*) ;;
+        *) path="$arg" ;;
+    esac
+done
+
+if [ -n "${STUB_MOUNTED:-}" ] && [ -f "$STUB_MOUNTED" ] \
+    && grep -qxF "$path" "$STUB_MOUNTED" 2>/dev/null; then
+    [ "$quiet" = "0" ] && echo "$path is a mountpoint"
+    exit 0
+fi
+
+[ "$quiet" = "0" ] && echo "$path is not a mountpoint"
+exit 1

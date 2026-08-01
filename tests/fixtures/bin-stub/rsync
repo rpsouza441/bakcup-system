@@ -1,0 +1,65 @@
+#!/bin/bash
+# =============================================================================
+# Stub: rsync, for the exit-code and stderr-parsing matrix
+# =============================================================================
+#
+# Only used where determinism matters. The happy path and statistics parsing
+# are also covered against the real rsync, because the point of parsing the
+# --stats block is that it matches what rsync actually prints.
+#
+#   $STUB_RSYNC_EXIT        exit code to return (default 0)
+#   $STUB_RSYNC_ERROR_FILES space-separated paths to report as failed, emitted
+#                           in rsync's own message format on stderr
+#   $STUB_RSYNC_NO_STATS    when 1, omit the statistics block
+# =============================================================================
+set -uo pipefail
+
+[ -n "${STUB_CALL_LOG:-}" ] && printf 'rsync %s\n' "$*" >> "$STUB_CALL_LOG"
+
+# Honour --log-file so the module's artifact handling is exercised.
+log_file=""
+for arg in "$@"; do
+    case "$arg" in
+        --log-file=*) log_file="${arg#--log-file=}" ;;
+    esac
+done
+if [ -n "$log_file" ]; then
+    mkdir -p "$(dirname "$log_file")"
+    {
+        echo "2026/07/26 12:00:00 [1] building file list"
+        # A filename that would trip V2's `grep -qi "error\|failed"`.
+        echo "2026/07/26 12:00:01 [1] >f+++++++++ logs/error.log"
+        echo "2026/07/26 12:00:01 [1] >f+++++++++ import/failed_records.csv"
+    } >> "$log_file"
+fi
+
+for path in ${STUB_RSYNC_ERROR_FILES:-}; do
+    printf 'rsync: [sender] read errors mapping "%s": Input/output error (5)\n' "$path" >&2
+done
+
+if [ "${STUB_RSYNC_NO_STATS:-0}" != "1" ]; then
+    cat <<'EOF'
+
+Number of files: 1,234 (reg: 1,200, dir: 34)
+Number of created files: 12 (reg: 12)
+Number of deleted files: 3 (reg: 3)
+Number of regular files transferred: 45
+Total file size: 1,073,741,824 bytes
+Total transferred file size: 52,428,800 bytes
+Literal data: 52,428,800 bytes
+Matched data: 0 bytes
+File list size: 1,234
+Total bytes sent: 52,430,000
+Total bytes received: 1,200
+
+sent 52,430,000 bytes  received 1,200 bytes  10,486,240.00 bytes/sec
+total size is 1,073,741,824  speedup is 20.48
+EOF
+fi
+
+exit_code="${STUB_RSYNC_EXIT:-0}"
+if [ "$exit_code" != "0" ]; then
+    printf 'rsync error: some files/attrs were not transferred (see previous errors) (code %s) at main.c(1338)\n' \
+        "$exit_code" >&2
+fi
+exit "$exit_code"

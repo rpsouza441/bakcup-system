@@ -1,0 +1,40 @@
+#!/bin/bash
+# Stub: mount UUID=<uuid> <mount_point>
+#
+# Records successful mounts in $STUB_MOUNTED (one mount point per line) so the
+# mountpoint stub agrees with it. Devices listed in $STUB_MOUNT_FAIL_UUIDS fail.
+set -uo pipefail
+
+[ -n "${STUB_CALL_LOG:-}" ] && printf 'mount %s\n' "$*" >> "$STUB_CALL_LOG"
+
+uuid=""
+target=""
+for arg in "$@"; do
+    case "$arg" in
+        UUID=*) uuid="${arg#UUID=}" ;;
+        -*) ;;
+        *) target="$arg" ;;
+    esac
+done
+
+# No arguments: real mount lists mounts. Only the listing form is needed.
+if [ -z "$target" ]; then
+    if [ -n "${STUB_MOUNTED:-}" ] && [ -f "$STUB_MOUNTED" ]; then
+        while read -r mp; do
+            [ -n "$mp" ] || continue
+            printf '/dev/stub on %s type ext4 (rw)\n' "$mp"
+        done < "$STUB_MOUNTED"
+    fi
+    exit 0
+fi
+
+if [ -n "${STUB_MOUNT_FAIL_UUIDS:-}" ] && [[ " $STUB_MOUNT_FAIL_UUIDS " == *" $uuid "* ]]; then
+    echo "mount: $target: stub failure for UUID $uuid" >&2
+    exit 32
+fi
+
+mkdir -p "$target"
+if [ -n "${STUB_MOUNTED:-}" ]; then
+    grep -qxF "$target" "$STUB_MOUNTED" 2>/dev/null || printf '%s\n' "$target" >> "$STUB_MOUNTED"
+fi
+exit 0

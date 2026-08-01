@@ -1,0 +1,48 @@
+#!/bin/bash
+# =============================================================================
+# Stub: df -Pk / df -P
+# =============================================================================
+#
+# Free space has to be controllable to test the threshold logic, and it has to
+# be able to *change* to test that preventive cleanup notices space being
+# freed. Both are driven by a file:
+#
+#   $STUB_DF_FREE_FILE   holds the current free space in KiB
+#   $STUB_DF_GROW_KB     added to that file on every call, simulating space
+#                        being reclaimed as folders are removed (default 0)
+#   $STUB_DF_MOUNT       mount point to report in the last column (default /stub)
+#
+# With neither variable set it delegates to the real df, so tests that do not
+# care about free space get real behaviour.
+# =============================================================================
+set -uo pipefail
+
+[ -n "${STUB_CALL_LOG:-}" ] && printf 'df %s\n' "$*" >> "$STUB_CALL_LOG"
+
+if [ -z "${STUB_DF_FREE_FILE:-}" ]; then
+    real_df=""
+    for candidate in /usr/bin/df /bin/df; do
+        [ -x "$candidate" ] && { real_df="$candidate"; break; }
+    done
+    if [ -n "$real_df" ]; then
+        exec "$real_df" "$@"
+    fi
+    echo "df stub: no real df available and STUB_DF_FREE_FILE unset" >&2
+    exit 1
+fi
+
+free_kb=0
+[ -f "$STUB_DF_FREE_FILE" ] && free_kb=$(<"$STUB_DF_FREE_FILE")
+
+grow="${STUB_DF_GROW_KB:-0}"
+if [ "$grow" -ne 0 ]; then
+    printf '%s\n' "$((free_kb + grow))" > "$STUB_DF_FREE_FILE"
+fi
+
+mount="${STUB_DF_MOUNT:-/stub}"
+total_kb=$((free_kb * 4 + 1048576))
+used_kb=$((total_kb - free_kb))
+
+echo "Filesystem     1024-blocks      Used Available Capacity Mounted on"
+printf '/dev/stub %s %s %s 50%% %s\n' "$total_kb" "$used_kb" "$free_kb" "$mount"
+exit 0

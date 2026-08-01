@@ -1,0 +1,153 @@
+#!/bin/bash
+# =============================================================================
+# backup-watchdog - Detect a backup that did not happen (D-101)
+# =============================================================================
+#
+# backup.timer uses Persistent=false, which is correct: a host that boots after
+# the scheduled hour must not immediately start a backup. The consequence is
+# that a missed run produces no backup and no email, and silence is
+# indistinguishable from success. This server has booted around 03:00 instead of
+# its expected time before, so the gap is real rather than theoretical.
+#
+# Three checks, all reading state that already exists:
+#   1. no run within the expected window
+#   2. a run stuck at RUNNING, meaning it died without its trap firing
+#   3. a pending Docker capture, meaning containers may be stopped right now
+#
+# The third is the highest value for the cost: it reuses the Phase 2 state file
+# and catches the worst outcome the system can produce.
+#
+# Exit codes: 0 = nothing to report, 1 = at least one finding reported.
+# =============================================================================
+
+set -uo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+# shellcheck disable=SC1091
+source "${SCRIPT_DIR}/lib/config.sh"
+# shellcheck disable=SC1091
+source "${SCRIPT_DIR}/lib/notify.sh"
+
+config_load "$SCRIPT_DIR" || true
+config_apply_defaults
+
+SPOOL_DIR="${SPOOL_DIR:-/var/lib/backup-system/spool}"
+BACKUP_STATE_DIR="${BACKUP_STATE_DIR:-/var/lib/backup-system}"
+BACKUP_RUNTIME_DIR="${BACKUP_RUNTIME_DIR:-/run/backup-system}"
+WATCHDOG_MAX_AGE_HOURS="${WATCHDOG_MAX_AGE_HOURS:-26}"
+WATCHDOG_STALE_RUN_HOURS="${WATCHDOG_STALE_RUN_HOURS:-8}"
+DOCKER_STATE_FILE="${DOCKER_STATE_FILE:-${BACKUP_RUNTIME_DIR}/docker-running.list}"
+
+HOST="$(hostname -s 2>/dev/null || hostname)"
+FINDINGS=$(mktemp)
+trap 'rm -f "$FINDINGS"' EXIT
+
+add_finding() { # add_finding <code> <text>
+    printf '%s\n' "$2" >> "$FINDINGS"
+    echo "$1: $2"
+}
+
+NOW=$(date +%s)
+
+# -----------------------------------------------------------------------------
+# The newest run, by directory modification time.
+# -----------------------------------------------------------------------------
+LATEST_RESULT=""
+if [ -f "${BACKUP_STATE_DIR}/latest/result.json" ]; then
+    LATEST_RESULT="${BACKUP_STATE_DIR}/latest/result.json"
+else
+    newest=$(find "${BACKUP_STATE_DIR}/runs" -maxdepth 2 -name result.json \
+        -printf '%T@ %p\n' 2>/dev/null | sort -rn | head -1 | cut -d' ' -f2-)
+    [ -n "$newest" ] && LATEST_RESULT="$newest"
+fi
+
+# -----------------------------------------------------------------------------
+# 1. No recent run
+# -----------------------------------------------------------------------------
+if [ -z "$LATEST_RESULT" ]; then
+    add_finding WATCHDOG_NO_RECENT_RUN \
+        "Nenhuma execucao de backup encontrada em ${BACKUP_STATE_DIR}."
+else
+    started=$(jq -r '.started_at // ""' "$LATEST_RESULT" 2>/dev/null || echo "")
+    started_epoch=""
+    [ -n "$started" ] && started_epoch=$(date -d "$started" +%s 2>/dev/null || echo "")
+
+    if [ -z "$started_epoch" ]; then
+        add_finding WATCHDOG_NO_RECENT_RUN \
+            "Nao foi possivel determinar quando a ultima execucao comecou."
+    else
+        age_hours=$(( (NOW - started_epoch) / 3600 ))
+        echo "Ultima execucao iniciada ha ${age_hours}h ($started)"
+
+        if [ "$age_hours" -gt "$WATCHDOG_MAX_AGE_HOURS" ]; then
+            add_finding WATCHDOG_NO_RECENT_RUN \
+                "Nenhum backup nas ultimas ${age_hours}h (limite ${WATCHDOG_MAX_AGE_HOURS}h). A ultima execucao comecou em $started."
+        fi
+
+        # -------------------------------------------------------------------
+        # 2. Stale run
+        # -------------------------------------------------------------------
+        run_status=$(jq -r '.status // ""' "$LATEST_RESULT" 2>/dev/null || echo "")
+        if [ "$run_status" = "RUNNING" ] && [ "$age_hours" -ge "$WATCHDOG_STALE_RUN_HOURS" ]; then
+            add_finding WATCHDOG_RUN_STALE \
+                "A execucao $(jq -r '.run_id' "$LATEST_RESULT") esta em RUNNING ha ${age_hours}h. Provavelmente morreu sem finalizar."
+        fi
+    fi
+fi
+
+# -----------------------------------------------------------------------------
+# 3. Pending Docker capture: containers may be stopped right now
+# -----------------------------------------------------------------------------
+if [ -f "$DOCKER_STATE_FILE" ]; then
+    lock="${BACKUP_RUNTIME_DIR}/backup.lock"
+    run_active=0
+    if command -v flock >/dev/null 2>&1 && [ -f "$lock" ]; then
+        # If the lock can be taken, no run holds it, so the capture file is a
+        # leftover rather than an in-flight backup.
+        if ! flock -n "$lock" true 2>/dev/null; then
+            run_active=1
+        fi
+    fi
+
+    if [ "$run_active" = "1" ]; then
+        echo "Captura Docker pendente, mas uma execucao esta ativa. Normal."
+    else
+        count=$(jq -r '.containers | length' "$DOCKER_STATE_FILE" 2>/dev/null || echo "?")
+        add_finding WATCHDOG_DOCKER_STATE_PENDING \
+            "Existe captura Docker pendente em $DOCKER_STATE_FILE com $count container(s) e nenhuma execucao ativa. Containers podem estar parados. Rode: ${SCRIPT_DIR}/bin/docker-recover"
+    fi
+fi
+
+# -----------------------------------------------------------------------------
+# Report
+# -----------------------------------------------------------------------------
+if [ ! -s "$FINDINGS" ]; then
+    echo "Watchdog: nada a reportar."
+    exit 0
+fi
+
+BODY=$(mktemp)
+{
+    printf '=================================================================\n'
+    printf ' ALERTA DO WATCHDOG DE BACKUP\n'
+    printf ' Servidor: %s\n' "$HOST"
+    printf ' Verificado em: %s\n' "$(date '+%d/%m/%Y %H:%M:%S')"
+    printf '=================================================================\n\n'
+    printf 'Este alerta existe porque a ausencia de um backup nao gera email\n'
+    printf 'nenhum por si so: sem esta verificacao, silencio seria indistinguivel\n'
+    printf 'de sucesso.\n\n'
+    printf 'Achados:\n\n'
+    sed 's/^/  - /' "$FINDINGS"
+    printf '\n'
+    printf 'Estado mais recente: %s\n' "${LATEST_RESULT:-nenhum}"
+    printf '\n'
+} > "$BODY"
+
+cat "$BODY"
+
+SUBJECT="[ERROR] Backup watchdog ${HOST} $(date +%d/%m)"
+notify_send_or_spool "$SUBJECT" "$BODY" "watchdog" || true
+
+rm -f "$BODY"
+exit 1

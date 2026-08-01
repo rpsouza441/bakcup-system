@@ -12,21 +12,47 @@
 # O remetente é configurado em /etc/msmtprc
 EMAIL="seu_email@gmail.com"
 
-# =============================================================================
-# WEBHOOK (alternativo ao email)
-# =============================================================================
-# URL para enviar relatório via webhook (ex: Slack, Discord, etc)
-# Deixe vazio para desabilitar
-WEBHOOK_URL=""
+# Remetente usado no cabeçalho From
+EMAIL_FROM="backup@localhost"
 
 # =============================================================================
-# ALERTAS SMART
-# Níveis: INFO, WARNING, CRITICAL
-# - INFO: alertas aparecem no relatório mas NÃO mudam status do título
-# - WARNING: alertas SMART elevam status para WARNING no título  
-# - CRITICAL: apenas status≠PASSED eleva para CRÍTICO
+# CONDIÇÕES RECONHECIDAS (V3)
 # =============================================================================
-SMART_ALERT_LEVEL="WARNING"
+# Códigos de motivo que NÃO devem elevar a severidade do assunto do email.
+#
+# Num servidor com discos permanentemente degradados, um email de falha todo dia
+# deixa de ser lido - e no dia em que a falha for nova, ninguém repara. Liste
+# aqui o que você já conhece e aceitou.
+#
+# IMPORTANTE: isso afeta apenas o ASSUNTO. Os achados continuam aparecendo no
+# corpo do relatório, na seção CONDICOES CONHECIDAS, e o relatório declara que a
+# severidade foi reduzida. Esconder um disco em falha seria o oposto do
+# propósito deste sistema.
+#
+# Um módulo só é rebaixado se TODOS os seus códigos estiverem aqui: reconhecer
+# "setores maus" não silencia "montagem falhou" no mesmo módulo.
+#
+# Substitui o SMART_ALERT_LEVEL da V2. O equivalente a SMART_ALERT_LEVEL="INFO"
+# é listar SMART_DEVICE_ALERT abaixo.
+#
+# Exemplo para discos que você sabe que estão ruins e não pode trocar ainda:
+#   REPORT_ACKNOWLEDGED_CODES="SMART_DEVICE_ALERT STORAGE_FSCK_UNCORRECTED"
+REPORT_ACKNOWLEDGED_CODES=""
+
+# =============================================================================
+# SPOOL DE REENVIO (V3)
+# =============================================================================
+# Uma falha SMTP transitória não pode custar o relatório do dia.
+SPOOL_DIR="/var/lib/backup-system/spool"
+SPOOL_RETRY_MAX_AGE_HOURS=24
+
+# =============================================================================
+# WATCHDOG (V3)
+# =============================================================================
+# Sem esta verificação, uma execução que não aconteceu não gera email nenhum, e
+# silêncio seria indistinguível de sucesso.
+WATCHDOG_MAX_AGE_HOURS=26     # alerta se não houve backup nesse período
+WATCHDOG_STALE_RUN_HOURS=8    # alerta se uma execução ficou presa em RUNNING
 
 # =============================================================================
 # DIRETÓRIOS

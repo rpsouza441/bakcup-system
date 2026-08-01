@@ -1,0 +1,17 @@
+[Unit]
+Description=Reenvia relatorios de backup que nao foram entregues
+Documentation=file:///opt/backup-system/README.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+
+ExecStart=/opt/backup-system/bin/backupctl flush-spool
+
+TimeoutStartSec=10min
+
+StandardOutput=append:/var/log/backup-system/mail-retry.log
+StandardError=append:/var/log/backup-system/mail-retry.log

@@ -1,0 +1,19 @@
+[Unit]
+Description=Verifica se o backup diario realmente aconteceu
+Documentation=file:///opt/backup-system/README.md
+
+[Timer]
+OnCalendar=*-*-* 12:00:00
+
+# Persistent=true aqui, ao contrario do backup.timer. A assimetria e deliberada:
+# o backup nao deve correr atrasado, mas a verificacao de "o backup aconteceu?"
+# tem obrigatoriamente de correr, sobretudo se a maquina estava desligada no
+# horario marcado - que e exactamente o cenario que esta verificacao existe para
+# detectar.
+Persistent=true
+
+RandomizedDelaySec=300
+Unit=backup-watchdog.service
+
+[Install]
+WantedBy=timers.target

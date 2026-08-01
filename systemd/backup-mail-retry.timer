@@ -1,0 +1,13 @@
+[Unit]
+Description=Tenta reenviar relatorios pendentes a cada 15 minutos
+Documentation=file:///opt/backup-system/README.md
+
+[Timer]
+# Uma falha SMTP transitoria nao pode custar o relatorio do dia. O spool
+# desiste sozinho depois de SPOOL_RETRY_MAX_AGE_HOURS.
+OnBootSec=5min
+OnUnitActiveSec=15min
+Unit=backup-mail-retry.service
+
+[Install]
+WantedBy=timers.target

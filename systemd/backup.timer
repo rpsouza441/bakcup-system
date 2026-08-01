@@ -1,0 +1,24 @@
+[Unit]
+Description=Agenda diaria do backup
+Documentation=file:///opt/backup-system/README.md
+
+[Timer]
+# Valor apenas de exemplo. O horario real vem de BACKUP_ON_CALENDAR na
+# configuracao, aplicado como drop-in por "backupctl apply-config", para que o
+# repositorio nao carregue um horario especifico deste servidor.
+OnCalendar=*-*-* 06:30:00
+
+# Intencional: se o servidor ligar depois do horario, o backup NAO dispara
+# imediatamente. Um backup atrasado durante o horario de trabalho para os
+# containers no pior momento possivel.
+#
+# A consequencia - execucao perdida nao gera email nenhum - e coberta pelo
+# backup-watchdog.timer, que por isso usa Persistent=true.
+Persistent=false
+
+AccuracySec=1min
+RandomizedDelaySec=0
+Unit=backup.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,29 @@
+#!/bin/bash
+# =============================================================================
+# Stub: msmtp
+# =============================================================================
+#
+#   STUB_MSMTP_FAIL=1        exit non-zero, as an unreachable or misconfigured
+#                            relay does
+#   STUB_MSMTP_OUTBOX        directory; each accepted message is written here as
+#                            a file, so tests can inspect what would have been
+#                            sent rather than trusting a return code
+#   STUB_CALL_LOG            appended with each invocation
+# =============================================================================
+set -uo pipefail
+
+[ -n "${STUB_CALL_LOG:-}" ] && printf 'msmtp %s\n' "$*" >> "$STUB_CALL_LOG"
+
+body=$(cat)
+
+if [ "${STUB_MSMTP_FAIL:-0}" = "1" ]; then
+    echo "msmtp: cannot connect to smtp.example.com, port 587: Connection refused" >&2
+    exit 1
+fi
+
+if [ -n "${STUB_MSMTP_OUTBOX:-}" ]; then
+    mkdir -p "$STUB_MSMTP_OUTBOX"
+    printf '%s\n' "$body" > "${STUB_MSMTP_OUTBOX}/$(date +%s%N).msg"
+fi
+
+exit 0

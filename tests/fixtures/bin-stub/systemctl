@@ -1,0 +1,34 @@
+#!/bin/bash
+# =============================================================================
+# Stub: systemctl
+# =============================================================================
+#
+# Records what was asked of it so tests can assert that applying a schedule
+# reloads and restarts only the timer, never the service.
+#
+#   STUB_SYSTEMCTL_FAIL=1   make every call fail
+# =============================================================================
+set -uo pipefail
+
+[ -n "${STUB_CALL_LOG:-}" ] && printf 'systemctl %s\n' "$*" >> "$STUB_CALL_LOG"
+
+if [ "${STUB_SYSTEMCTL_FAIL:-0}" = "1" ]; then
+    echo "Failed to $*: stub failure" >&2
+    exit 1
+fi
+
+case "${1:-}" in
+    is-active)
+        echo "${STUB_SYSTEMCTL_ACTIVE_STATE:-inactive}"
+        [ "${STUB_SYSTEMCTL_ACTIVE_STATE:-inactive}" = "active" ] && exit 0
+        exit 3
+        ;;
+    list-timers)
+        echo "NEXT                        LEFT     LAST PASSED UNIT         ACTIVATES"
+        echo "Mon 2026-07-27 06:30:00 UTC 14h left n/a  n/a    backup.timer backup.service"
+        exit 0
+        ;;
+    *)
+        exit 0
+        ;;
+esac

@@ -138,6 +138,7 @@
 - `uninstall.sh`
 - `docs/deployment.md`
 - `docs/recovery.md`
+- `.planning/phases/06-power-cycle-and-production-rollout/06-03-PLAN.md` — corte operacional, rollback, ciclo 0 e sete ciclos automáticos
 
 ## Dependency Notes
 
@@ -149,5 +150,6 @@
 
 ## Immediate Next Step
 
-Run `$gsd-discuss-phase 1` to clarify implementation details for the Foundation Runner and State phase.
-
+Preencher os valores de operador e revisar o checkpoint GO em
+`.planning/phases/06-power-cycle-and-production-rollout/06-03-PLAN.md`.
+Nenhuma mutação de produção ocorre durante o planejamento.

@@ -3,20 +3,25 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 current_phase: Phase 6 - Power Cycle and Production Rollout
-status: implementation_complete
-last_updated: "2026-08-01T12:47:29-03:00"
+status: production_cutover_planned
+last_updated: "2026-08-01T13:14:54-03:00"
 progress:
   total_phases: 6
   completed_phases: 6
   total_plans: 7
   completed_plans: 7
   percent: 100
+production_rollout:
+  plan: 06-03
+  status: planned
+  automatic_cycles_required: 7
+  automatic_cycles_completed: 0
 ---
 
 # GSD State: Backup System V3
 
 **Initialized:** 2026-07-14
-**Status:** V3 implementation complete; production rollout not started
+**Status:** V3 implementation complete; production cutover planned but not started
 **Current Phase:** Phase 6 - implementation and safe host verification complete
 
 ## Project Reference
@@ -24,7 +29,7 @@ progress:
 See: `.planning/PROJECT.md` (updated 2026-07-14)
 
 **Core value:** The backup run must never leave services in an unsafe state, and every reported backup result must reflect verified local and remote artifacts.
-**Current focus:** All six implementation phases are complete. The next work is the approved production-cutover discussion: configure the chosen rclone remote outside V3, retire V2, install V3, validate real disks/remote/email, activate only the approved timers, and collect seven consecutive successful cycles.
+**Current focus:** Execute only after operator inputs and an explicit GO: `.planning/phases/06-power-cycle-and-production-rollout/06-03-PLAN.md`. It configures the chosen remote outside V3, captures rollback V2, installs V3 with timers off, validates cycle 0, enables only approved timers, and collects seven consecutive automatic cycles. The implementation progress above remains 100%; operational rollout is tracked separately.
 
 Phase 6 implementation is complete. The following remains deliberately deferred to production deployment:
 
@@ -166,6 +171,7 @@ Test artifacts and the temporary install were removed from the host afterwards; 
 - Phase 4 plan: `.planning/phases/04-archive-onedrive/04-PLAN.md` (outcome in §9)
 - Phase 5 context: `.planning/phases/05-reporting-scheduling/05-CONTEXT.md`
 - Phase 5 plan: `.planning/phases/05-reporting-scheduling/05-PLAN.md` (outcome in §9)
+- Phase 6 production cutover plan: `.planning/phases/06-power-cycle-and-production-rollout/06-03-PLAN.md`
 
 ## Phase Status
 
@@ -176,7 +182,7 @@ Test artifacts and the temporary install were removed from the host afterwards; 
 | 3 | Local Backup Flow | Complete (142/142 bats, real rsync verified) |
 | 4 | Archive and OneDrive Verification | Complete (203/203 bats, real rclone verified) |
 | 5 | Integrated Reporting and Scheduling | Complete (285/285 bats, real systemd + real msmtp verified) |
-| 6 | Power Cycle and Production Rollout | Next — ready to discuss |
+| 6 | Power Cycle and Production Rollout | Implementation complete; production cutover planned in 06-03, not executed |
 
 ## Decisions
 
@@ -190,4 +196,4 @@ Test artifacts and the temporary install were removed from the host afterwards; 
 
 ## Next Command
 
-`$gsd-discuss-phase 6`
+Review and fill `.planning/phases/06-power-cycle-and-production-rollout/06-03-PLAN.md`; production execution starts only after explicit GO.

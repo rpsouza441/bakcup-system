@@ -24,6 +24,7 @@ __BACKUP_CONFIG_LOADED=1
 # Absolute path of the file that was actually loaded, empty if none.
 # Read by callers such as preflight, which reports which file was used.
 BACKUP_CONFIG_FILE=""
+REPORT_CONFIG_FILE=""
 
 # Keys the V3 modules genuinely read. Listing only these means an incomplete
 # config produces a precise complaint instead of a vague failure much later.
@@ -66,6 +67,22 @@ config_load() {
         if source "$candidate"; then
             # shellcheck disable=SC2034  # read by callers after this returns
             BACKUP_CONFIG_FILE="$candidate"
+
+            # Reporting settings live beside backup.conf. REPORT_CONFIG is an
+            # explicit override for tests and recovery commands; otherwise
+            # load the companion report.conf from the selected config folder.
+            local report_candidate="${REPORT_CONFIG:-$(dirname "$candidate")/report.conf}"
+            if [ -f "$report_candidate" ]; then
+                # shellcheck disable=SC1090
+                if ! source "$report_candidate"; then
+                    echo "config_load: failed to source $report_candidate" >&2
+                    return 2
+                fi
+                REPORT_CONFIG_FILE="$report_candidate"
+            elif [ -n "${REPORT_CONFIG:-}" ]; then
+                echo "config_load: explicit report config not found: $report_candidate" >&2
+                return 2
+            fi
             return 0
         fi
 

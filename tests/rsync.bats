@@ -171,6 +171,17 @@ run_real_rsync() {
     [ "$(module_reason rsync)" = "RSYNC_SOURCE_MISSING" ]
 }
 
+@test "a configured but missing exclude file refuses to run" {
+    printf 'DATA_SOURCE="%s"\nDATA_DEST="%s"\nRSYNC_EXCLUDE_FILE="%s"\n' \
+        "$DATA_SOURCE" "$DATA_DEST" "${TEST_TMP_DIR}/missing-EXCLUDE" > "$BACKUP_CONFIG"
+
+    run_module rsync
+
+    [ "$(module_status rsync)" = "FAILED" ]
+    [ "$(module_reason rsync)" = "RSYNC_EXCLUDE_MISSING" ]
+    ! grep -q '^rsync ' "$STUB_CALL_LOG"
+}
+
 @test "--progress is not passed and --stats is" {
     export STUB_RSYNC_EXIT=0
 

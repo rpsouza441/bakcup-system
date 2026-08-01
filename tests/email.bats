@@ -43,6 +43,22 @@ prepare_run() {
     [ "$(outbox_count)" -eq 1 ]
 }
 
+@test "recipient is loaded from report.conf beside backup.conf" {
+    unset EMAIL EMAIL_FROM
+    cat > "$(dirname "$BACKUP_CONFIG")/report.conf" <<'EOF'
+EMAIL="report-config@example.com"
+EMAIL_FROM="backup-report@example.com"
+EOF
+    prepare_run
+
+    run_module email
+
+    [ "$(module_status email)" = "SUCCESS" ]
+    msg=$(outbox_latest)
+    grep -q '^To: report-config@example.com' "$msg"
+    grep -q '^From: backup-report@example.com' "$msg"
+}
+
 @test "the delivered message carries the computed subject and the report body" {
     prepare_run
 

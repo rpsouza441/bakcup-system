@@ -99,6 +99,7 @@ declare -gA BACKUP_REASON_CATALOG=(
     # ---------------------------------------------------------------------
     ["RSYNC_DEST_NOT_MOUNTED"]="Destination is not on mounted storage; refused to write"
     ["RSYNC_SOURCE_MISSING"]="Source path does not exist or is unreadable"
+    ["RSYNC_EXCLUDE_MISSING"]="Configured rsync exclude file is missing"
     ["RSYNC_EXIT_NONZERO"]="rsync exited with a failure status"
     ["RSYNC_PARTIAL_TRANSFER"]="Partial transfer: some files were not copied"
     ["RSYNC_SOURCE_VANISHED"]="Some source files vanished during transfer"

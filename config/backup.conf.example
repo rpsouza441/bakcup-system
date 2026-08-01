@@ -108,7 +108,7 @@ RCLONE_DEEP_VERIFY=0
 # =============================================================================
 # Arquivo com padrões de exclusão para rsync (um por linha)
 # Crie um arquivo com os padrões a ignorar (um por linha)
-RSYNC_EXCLUDE_FILE="/caminho/destino/backup/EXCLUDE"
+RSYNC_EXCLUDE_FILE="/etc/backup-system/EXCLUDE"
 
 # =============================================================================
 # DOCKER

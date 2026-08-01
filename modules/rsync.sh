@@ -114,7 +114,10 @@ if [ -n "$EXCLUDE_FILE" ] && [ -f "$EXCLUDE_FILE" ]; then
     OPTS+=(--exclude-from="$EXCLUDE_FILE")
     echo "Using exclude file $EXCLUDE_FILE"
 elif [ -n "$EXCLUDE_FILE" ]; then
-    echo "Exclude file $EXCLUDE_FILE not found; continuing without exclusions"
+    echo "Exclude file $EXCLUDE_FILE not found; refusing to run without configured exclusions"
+    add_issue RSYNC_EXCLUDE_MISSING "$EXCLUDE_FILE"
+    emit RSYNC_EXCLUDE_MISSING "Configured rsync exclude file is missing; snapshot not started"
+    exit 1
 fi
 
 echo "Source:      $DATA_SOURCE"

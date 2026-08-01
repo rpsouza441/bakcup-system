@@ -10,14 +10,28 @@ Type=oneshot
 User=root
 Group=root
 
-ExecStart=/opt/backup-system/backup-orchestrator.sh
+ExecStart=/opt/backup-system/bin/backup-run
 
-# Tempo máximo de execução (2 horas)
-TimeoutStartSec=7200
+# Third layer of Docker protection, after the in-run finalizer and the trap.
+# Fires even when the run was killed or timed out, which is precisely when the
+# in-process paths cannot be relied on. It is a successful no-op when no
+# capture state is pending, so a clean run is never reported as failed.
+ExecStopPost=/opt/backup-system/bin/docker-recover --state /run/backup-system/docker-running.list
 
-# Log
+# Was 7200: that two-hour limit is what currently kills long runs mid-flight,
+# leaving containers stopped. Raised so the run finishes on its own terms.
+TimeoutStartSec=6h
+TimeoutStopSec=10min
+KillMode=control-group
+
 StandardOutput=append:/var/log/backup-system/backup-service.log
 StandardError=append:/var/log/backup-system/backup-service.log
 
-[Install]
-WantedBy=multi-user.target
+# Deliberadamente SEM [Install]/WantedBy (SCH-01).
+#
+# Na V2 este servico tinha WantedBy=multi-user.target, o que o fazia disparar no
+# boot: o backup acontecia quando a maquina ligava, nao em horario definido.
+# Agora quem agenda e o backup.timer, e sem secao [Install] este servico nao
+# pode ser habilitado no boot por acidente.
+#
+# Ativar com:  systemctl enable --now backup.timer

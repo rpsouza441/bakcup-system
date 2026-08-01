@@ -1,0 +1,278 @@
+#!/bin/bash
+# =============================================================================
+# docker (stub) - deterministic stand-in for the real docker CLI
+# =============================================================================
+#
+# Prepended to $PATH by the bats suites so Docker behaviour that is awkward or
+# destructive to provoke for real (a container that ignores SIGTERM, a container
+# that dies right after starting, a vanished container, an unreachable daemon)
+# can be exercised deterministically anywhere, including CI and WSL.
+#
+# Container state lives in a plain text file at $DOCKER_STUB_STATE, one
+# container per line:
+#
+#     <id> <name> <running:0|1> <behavior>
+#
+# Behaviors:
+#   normal                stops and starts cleanly
+#   refuse_stop           ignores `stop`; only `kill` brings it down
+#   refuse_stop_and_kill  survives both stop and kill
+#   die_after_start       `start` succeeds, but it is not running once settled
+#   die_once              dies on the first start, stays up from the second on
+#   fail_start            `docker start` returns non-zero
+#   vanish_after_stop     removed from the state file when stopped
+#
+# Other knobs:
+#   DOCKER_STUB_DAEMON_DOWN=1   every invocation fails like a dead daemon
+#   DOCKER_STUB_LOG             appended with each invocation, for assertions
+# =============================================================================
+
+set -uo pipefail
+
+STATE_FILE="${DOCKER_STUB_STATE:?docker stub requires DOCKER_STUB_STATE}"
+
+if [ -n "${DOCKER_STUB_LOG:-}" ]; then
+    printf '%s\n' "$*" >> "$DOCKER_STUB_LOG"
+fi
+
+if [ "${DOCKER_STUB_DAEMON_DOWN:-0}" = "1" ]; then
+    echo "Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?" >&2
+    exit 1
+fi
+
+[ -f "$STATE_FILE" ] || : > "$STATE_FILE"
+
+# -----------------------------------------------------------------------------
+# State helpers. Each rewrite goes through a temp file so a stub crash cannot
+# leave a half-written state file behind.
+# -----------------------------------------------------------------------------
+_field() { # _field <id> <column-index>
+    awk -v want="$1" -v col="$2" '$1 == want { print $col; exit }' "$STATE_FILE"
+}
+
+_exists() {
+    awk -v want="$1" '$1 == want { found = 1 } END { exit !found }' "$STATE_FILE"
+}
+
+_set_running() { # _set_running <id> <0|1>
+    local tmp
+    tmp=$(mktemp)
+    awk -v want="$1" -v val="$2" '{ if ($1 == want) $3 = val; print }' "$STATE_FILE" > "$tmp"
+    mv -f "$tmp" "$STATE_FILE"
+}
+
+_set_behavior() { # _set_behavior <id> <behavior>
+    local tmp
+    tmp=$(mktemp)
+    awk -v want="$1" -v val="$2" '{ if ($1 == want) $4 = val; print }' "$STATE_FILE" > "$tmp"
+    mv -f "$tmp" "$STATE_FILE"
+}
+
+_remove() { # _remove <id>
+    local tmp
+    tmp=$(mktemp)
+    awk -v want="$1" '$1 != want' "$STATE_FILE" > "$tmp"
+    mv -f "$tmp" "$STATE_FILE"
+}
+
+# Accepts either an ID or a name and echoes the canonical ID.
+_resolve() {
+    local ref="$1" id
+    if _exists "$ref"; then
+        printf '%s\n' "$ref"
+        return 0
+    fi
+    id=$(awk -v want="$ref" '$2 == want { print $1; exit }' "$STATE_FILE")
+    if [ -n "$id" ]; then
+        printf '%s\n' "$id"
+        return 0
+    fi
+    return 1
+}
+
+COMMAND="${1:-}"
+shift || true
+
+case "$COMMAND" in
+    info)
+        echo "Server Version: stub"
+        exit 0
+        ;;
+
+    ps)
+        # Supports the two forms the code uses: default (running only) and -a.
+        show_all=0
+        format=""
+        quiet=0
+        while [ $# -gt 0 ]; do
+            case "$1" in
+                -a|--all) show_all=1; shift ;;
+                -q|--quiet) quiet=1; shift ;;
+                --format) format="$2"; shift 2 ;;
+                --format=*) format="${1#--format=}"; shift ;;
+                --no-trunc) shift ;;
+                *) shift ;;
+            esac
+        done
+
+        while read -r id name running _behavior; do
+            [ -n "${id:-}" ] || continue
+            if [ "$show_all" = "0" ] && [ "$running" != "1" ]; then
+                continue
+            fi
+            if [ "$quiet" = "1" ]; then
+                printf '%s\n' "$id"
+            elif [ -z "$format" ]; then
+                printf '%s   %s\n' "$id" "$name"
+            else
+                # Only the placeholders the project actually uses.
+                line="$format"
+                line="${line//\{\{.ID\}\}/$id}"
+                line="${line//\{\{.Names\}\}/$name}"
+                printf '%b\n' "$line"
+            fi
+        done < "$STATE_FILE"
+        exit 0
+        ;;
+
+    inspect)
+        format=""
+        refs=()
+        while [ $# -gt 0 ]; do
+            case "$1" in
+                -f|--format) format="$2"; shift 2 ;;
+                --format=*) format="${1#--format=}"; shift ;;
+                *) refs+=("$1"); shift ;;
+            esac
+        done
+
+        rc=0
+        for ref in "${refs[@]}"; do
+            if ! id=$(_resolve "$ref"); then
+                echo "Error: No such object: $ref" >&2
+                rc=1
+                continue
+            fi
+
+            running=$(_field "$id" 3)
+
+            case "$format" in
+                *State.Running*) [ "$running" = "1" ] && echo "true" || echo "false" ;;
+                *Name*) printf '%s\n' "$(_field "$id" 2)" ;;
+                *) [ "$running" = "1" ] && echo "true" || echo "false" ;;
+            esac
+        done
+        exit $rc
+        ;;
+
+    stop)
+        rc=0
+        refs=()
+        while [ $# -gt 0 ]; do
+            case "$1" in
+                -t|--time|--timeout) shift 2 ;;
+                *) refs+=("$1"); shift ;;
+            esac
+        done
+
+        for ref in "${refs[@]}"; do
+            if ! id=$(_resolve "$ref"); then
+                echo "Error response from daemon: No such container: $ref" >&2
+                rc=1
+                continue
+            fi
+            case "$(_field "$id" 4)" in
+                refuse_stop|refuse_stop_and_kill)
+                    echo "Error response from daemon: cannot stop container: $ref" >&2
+                    rc=1
+                    ;;
+                vanish_after_stop)
+                    _remove "$id"
+                    printf '%s\n' "$ref"
+                    ;;
+                *)
+                    _set_running "$id" 0
+                    printf '%s\n' "$ref"
+                    ;;
+            esac
+        done
+        exit $rc
+        ;;
+
+    kill)
+        rc=0
+        refs=()
+        while [ $# -gt 0 ]; do
+            case "$1" in
+                -s|--signal) shift 2 ;;
+                *) refs+=("$1"); shift ;;
+            esac
+        done
+
+        for ref in "${refs[@]}"; do
+            if ! id=$(_resolve "$ref"); then
+                echo "Error response from daemon: No such container: $ref" >&2
+                rc=1
+                continue
+            fi
+            if [ "$(_field "$id" 4)" = "refuse_stop_and_kill" ]; then
+                echo "Error response from daemon: cannot kill container: $ref" >&2
+                rc=1
+            else
+                _set_running "$id" 0
+                printf '%s\n' "$ref"
+            fi
+        done
+        exit $rc
+        ;;
+
+    start)
+        rc=0
+        refs=()
+        while [ $# -gt 0 ]; do
+            case "$1" in
+                -a|--attach|-i|--interactive) shift ;;
+                *) refs+=("$1"); shift ;;
+            esac
+        done
+
+        for ref in "${refs[@]}"; do
+            if ! id=$(_resolve "$ref"); then
+                echo "Error response from daemon: No such container: $ref" >&2
+                rc=1
+                continue
+            fi
+            case "$(_field "$id" 4)" in
+                fail_start)
+                    echo "Error response from daemon: failed to start container: $ref" >&2
+                    rc=1
+                    ;;
+                die_after_start)
+                    # The crash-loop case: `docker start` reports success but
+                    # the container is not running afterwards. This is why the
+                    # code must observe the state instead of trusting the exit
+                    # code.
+                    _set_running "$id" 0
+                    printf '%s\n' "$ref"
+                    ;;
+                die_once)
+                    # Same, but only on the first attempt: the "dependency was
+                    # not up yet" case that a retry resolves.
+                    _set_behavior "$id" normal
+                    _set_running "$id" 0
+                    printf '%s\n' "$ref"
+                    ;;
+                *)
+                    _set_running "$id" 1
+                    printf '%s\n' "$ref"
+                    ;;
+            esac
+        done
+        exit $rc
+        ;;
+
+    *)
+        echo "docker stub: unsupported command '$COMMAND'" >&2
+        exit 125
+        ;;
+esac

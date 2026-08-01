@@ -1,0 +1,313 @@
+#!/bin/bash
+# =============================================================================
+# docker-recover - Restore the containers captured before the backup
+# =============================================================================
+#
+# One implementation shared by two callers (DOCK-04, DOCK-05):
+#   - modules/docker-start.sh, registered as a mandatory finalizer
+#   - systemd ExecStopPost, which fires even when the run was killed
+# Using the same binary for both is deliberate: two code paths for the single
+# most safety-critical operation in the system would eventually drift apart.
+#
+# Idempotent by design. Running it repeatedly, or with no pending capture
+# state, is a successful no-op - which matters because ExecStopPost normally
+# runs after the finalizer has already recovered and cleared the state.
+#
+# Usage: docker-recover [--state PATH]
+#
+# Exit codes: 0 = nothing to do or everything restored, 1 = at least one
+# container could not be restored, or the state file was unreadable.
+# =============================================================================
+
+set -uo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+STATE_ARG=""
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --state)
+            STATE_ARG="$2"
+            shift 2
+            ;;
+        --state=*)
+            STATE_ARG="${1#--state=}"
+            shift
+            ;;
+        -h|--help)
+            echo "Usage: docker-recover [--state PATH]"
+            exit 0
+            ;;
+        *)
+            echo "docker-recover: unknown argument '$1'" >&2
+            exit 2
+            ;;
+    esac
+done
+
+[ -n "$STATE_ARG" ] && DOCKER_STATE_FILE="$STATE_ARG"
+
+# shellcheck disable=SC1091
+source "${SCRIPT_DIR}/lib/reason-codes.sh"
+# shellcheck disable=SC1091
+source "${SCRIPT_DIR}/lib/docker.sh"
+
+# -----------------------------------------------------------------------------
+# Output plumbing.
+#
+# Two invocation modes need different reporting. As a module, findings go
+# through the runner's file contract. Standalone under ExecStopPost, the run's
+# result.json has to be updated directly, because the process that owned it is
+# already gone - which is exactly why the state file carries run_dir.
+# -----------------------------------------------------------------------------
+say() {
+    printf '%s\n' "$*"
+}
+
+# Declares the outcome this run actually reached. Needed because when the
+# finalizer runs from inside a signal handler, `wait` can report a
+# signal-derived code even though recovery completed - observed under
+# `systemctl stop`, where all containers were restored but the module was
+# recorded as FAILED. If this process is killed part-way the file is never
+# written, so the exit code remains the fallback.
+declare_status() { # declare_status <SUCCESS|WARNING|FAILED>
+    if [ -n "${MODULE_STATUS_FILE:-}" ]; then
+        printf '%s\n' "$1" > "$MODULE_STATUS_FILE"
+    fi
+}
+
+emit() { # emit <reason_code> <summary> <issues_file>
+    local reason="$1" summary="$2" issues_src="$3"
+
+    if [ -n "$reason" ] && [ -n "${MODULE_REASON_FILE:-}" ]; then
+        printf '%s\n' "$reason" > "$MODULE_REASON_FILE"
+    fi
+    if [ -n "${MODULE_SUMMARY_FILE:-}" ]; then
+        printf '%s\n' "$summary" > "$MODULE_SUMMARY_FILE"
+    fi
+    if [ -n "${MODULE_ISSUES_FILE:-}" ] && [ -s "$issues_src" ]; then
+        docker_issues_json < "$issues_src" > "$MODULE_ISSUES_FILE"
+    fi
+}
+
+# Records the outcome into result.json when running standalone (no module
+# contract present) and the capture state told us which run to update.
+persist_standalone() { # persist_standalone <status> <reason> <summary> <issues_file>
+    local status="$1" reason="$2" summary="$3" issues_src="$4"
+    local run_dir issues_json
+
+    [ -n "${MODULE_REASON_FILE:-}" ] && return 0
+    [ -n "$STATE_RUN_DIR" ] || return 0
+    [ -d "$STATE_RUN_DIR" ] || return 0
+    [ -f "${STATE_RUN_DIR}/result.json" ] || return 0
+
+    run_dir="$STATE_RUN_DIR"
+
+    issues_json="[]"
+    if [ -s "$issues_src" ]; then
+        issues_json=$(docker_issues_json < "$issues_src")
+    fi
+
+    # shellcheck disable=SC1091
+    source "${SCRIPT_DIR}/lib/state.sh"
+    # shellcheck disable=SC2034  # consumed by the state.sh functions below
+    BACKUP_RUN_DIR="$run_dir"
+
+    module_register "docker-start" || return 0
+    module_set_result "docker-start" "$status" "" "$reason" "$summary" "$issues_json" || return 0
+    say "Recorded recovery outcome in ${run_dir}/result.json"
+}
+
+ISSUES=$(mktemp)
+trap 'rm -f "$ISSUES"' EXIT
+
+STATE_RUN_DIR=""
+
+# -----------------------------------------------------------------------------
+# Serialize invocations. Waits rather than failing fast: if the finalizer and
+# ExecStopPost ever do overlap, the second must run after the first, not skip.
+# -----------------------------------------------------------------------------
+mkdir -p "$BACKUP_RUNTIME_DIR"
+exec 8>"${BACKUP_RUNTIME_DIR}/docker-recover.lock"
+flock 8 2>/dev/null || true
+
+# -----------------------------------------------------------------------------
+# 1. No pending state is the normal, successful case.
+# -----------------------------------------------------------------------------
+if ! docker_state_exists; then
+    say "No pending capture state at $DOCKER_STATE_FILE; nothing to recover"
+    declare_status SUCCESS
+    emit DOCKER_NO_PENDING_STATE "No pending Docker capture state; recovery was a no-op" "$ISSUES"
+    exit 0
+fi
+
+if ! docker_state_valid; then
+    say "Capture state at $DOCKER_STATE_FILE is unreadable; leaving it in place"
+    declare_status FAILED
+    emit DOCKER_STATE_UNREADABLE "Capture state file could not be parsed; left in place for inspection" "$ISSUES"
+    exit 1
+fi
+
+STATE_RUN_DIR=$(docker_state_get '.run_dir // ""')
+STATE_RUN_ID=$(docker_state_get '.run_id // ""')
+say "Recovering containers captured by run ${STATE_RUN_ID:-unknown}"
+
+# -----------------------------------------------------------------------------
+# 2. Nothing captured: clear and succeed.
+# -----------------------------------------------------------------------------
+mapfile -t CAPTURED_IDS < <(docker_state_ids)
+
+if [ "${#CAPTURED_IDS[@]}" -eq 0 ]; then
+    say "Capture list is empty; nothing was running when the backup started"
+    docker_clear_state
+    declare_status SUCCESS
+    emit "" "No containers had been captured; nothing to restore" "$ISSUES"
+    exit 0
+fi
+
+if ! docker_daemon_available; then
+    say "Docker daemon unreachable; cannot restore ${#CAPTURED_IDS[@]} container(s)"
+    for id in "${CAPTURED_IDS[@]}"; do
+        printf 'DOCKER_DAEMON_UNAVAILABLE\t%s\n' "$(docker_state_name_of "$id")" >> "$ISSUES"
+    done
+    declare_status FAILED
+    emit DOCKER_DAEMON_UNAVAILABLE "Docker daemon unreachable; captured containers left as-is" "$ISSUES"
+    persist_standalone "FAILED" "DOCKER_DAEMON_UNAVAILABLE" \
+        "Docker daemon unreachable during recovery" "$ISSUES"
+    exit 1
+fi
+
+# -----------------------------------------------------------------------------
+# 3. Resolve names and drop containers that no longer exist.
+# -----------------------------------------------------------------------------
+declare -A NAME_OF=()
+declare -a EXISTING=()
+MISSING=0
+
+for id in "${CAPTURED_IDS[@]}"; do
+    name=$(docker_state_name_of "$id")
+    [ -n "$name" ] || name="$id"
+    NAME_OF["$id"]="$name"
+
+    if ! docker_container_exists "$id"; then
+        say "Container $name ($id) no longer exists; cannot restore it"
+        printf 'DOCKER_CONTAINER_MISSING\t%s\n' "$name" >> "$ISSUES"
+        MISSING=$((MISSING + 1))
+        continue
+    fi
+
+    EXISTING+=("$id")
+done
+
+say "Captured=${#CAPTURED_IDS[@]} existing=${#EXISTING[@]} missing=$MISSING"
+
+# -----------------------------------------------------------------------------
+# 4. Start what is down, settle, re-check, retry.
+#
+# The down set is recomputed from scratch at the top of every attempt, over the
+# whole captured set rather than a list fixed up front. That matters because a
+# container in the middle of shutting down still reports Running=true: a
+# one-shot classification would dismiss it as "already up", skip it, and then it
+# would finish stopping and stay down while recovery reported success. Observed
+# for real when systemd stopped a run mid-stop.
+#
+# The settle wait always happens before the verdict, for the same reason: a
+# container that looks up right now may be seconds away from being down.
+#
+# Retrying is also the deliberate remedy for a container that died because a
+# dependency had not finished starting, which is why start order is left
+# unmanaged (D-32, D-35).
+# -----------------------------------------------------------------------------
+compute_down() {
+    DOWN=()
+    local id
+    for id in "${EXISTING[@]}"; do
+        if ! docker_container_running "$id"; then
+            DOWN+=("$id")
+        fi
+    done
+}
+
+declare -a DOWN=()
+attempt=1
+
+while [ "$attempt" -le "$DOCKER_RESTORE_ATTEMPTS" ]; do
+    say "--- attempt $attempt of $DOCKER_RESTORE_ATTEMPTS ---"
+
+    compute_down
+    if [ "${#DOWN[@]}" -gt 0 ]; then
+        say "Starting ${#DOWN[@]} container(s) that are down: ${DOWN[*]}"
+        docker_start_ids "${DOWN[@]}"
+    else
+        say "No container is currently down"
+    fi
+
+    # `docker start` returning 0 only means the request was accepted; a
+    # crash-looping container has to be caught by observing it (D-33).
+    if [ "$DOCKER_START_SETTLE_SECONDS" -gt 0 ]; then
+        say "Waiting ${DOCKER_START_SETTLE_SECONDS}s for containers to settle"
+    fi
+    sleep "$DOCKER_START_SETTLE_SECONDS"
+
+    compute_down
+    if [ "${#DOWN[@]}" -eq 0 ]; then
+        say "All existing captured containers are running"
+        break
+    fi
+
+    for id in "${DOWN[@]}"; do
+        say "Container ${NAME_OF[$id]} is still not running"
+    done
+
+    if [ "$attempt" -lt "$DOCKER_RESTORE_ATTEMPTS" ]; then
+        backoff=$(docker_backoff_for "$attempt")
+        say "Backing off ${backoff}s before retrying"
+        sleep "$backoff"
+    fi
+    attempt=$((attempt + 1))
+done
+
+declare -a PENDING=("${DOWN[@]}")
+
+# -----------------------------------------------------------------------------
+# 5. Outcome. One failed container never prevents the others from being
+#    started, and each is reported by name (DOCK-06).
+# -----------------------------------------------------------------------------
+FAILED_COUNT="${#PENDING[@]}"
+for id in "${PENDING[@]}"; do
+    printf 'DOCKER_CONTAINER_EXITED_AFTER_START\t%s\n' "${NAME_OF[$id]}" >> "$ISSUES"
+done
+
+RESTORED=$(( ${#CAPTURED_IDS[@]} - MISSING - FAILED_COUNT ))
+
+if [ "$FAILED_COUNT" -gt 0 ]; then
+    say "Recovery incomplete: $FAILED_COUNT container(s) could not be restored"
+    declare_status FAILED
+    emit DOCKER_RESTORE_INCOMPLETE \
+        "Restored $RESTORED container(s); $FAILED_COUNT could not be restored after $DOCKER_RESTORE_ATTEMPTS attempts" \
+        "$ISSUES"
+    persist_standalone "FAILED" "DOCKER_RESTORE_INCOMPLETE" \
+        "Restored $RESTORED container(s); $FAILED_COUNT still down" "$ISSUES"
+    # State is kept on purpose so a later invocation can retry (D-29).
+    say "Capture state kept at $DOCKER_STATE_FILE for a further attempt"
+    exit 1
+fi
+
+# Every captured container is running or genuinely gone: safe to clear (D-29).
+docker_clear_state
+say "All captured containers accounted for; capture state cleared"
+
+if [ "$MISSING" -gt 0 ]; then
+    declare_status WARNING
+    emit DOCKER_CONTAINER_MISSING \
+        "Restored $RESTORED container(s); $MISSING no longer existed" "$ISSUES"
+    persist_standalone "WARNING" "DOCKER_CONTAINER_MISSING" \
+        "Restored $RESTORED container(s); $MISSING no longer existed" "$ISSUES"
+    exit 0
+fi
+
+declare_status SUCCESS
+emit "" "Restored $RESTORED container(s)" "$ISSUES"
+persist_standalone "SUCCESS" "" \
+    "Restored $RESTORED container(s)" "$ISSUES"
+exit 0

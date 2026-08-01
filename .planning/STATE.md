@@ -4,7 +4,7 @@ milestone: v1.0
 milestone_name: milestone
 current_phase: Phase 6 - Power Cycle and Production Rollout
 status: implementation_complete
-last_updated: "2026-08-01T12:04:52-03:00"
+last_updated: "2026-08-01T12:47:29-03:00"
 progress:
   total_phases: 6
   completed_phases: 6
@@ -24,14 +24,22 @@ progress:
 See: `.planning/PROJECT.md` (updated 2026-07-14)
 
 **Core value:** The backup run must never leave services in an unsafe state, and every reported backup result must reflect verified local and remote artifacts.
-**Current focus:** All six implementation phases are complete. The next work is a separately approved production cutover: retire V2, install V3, validate real disks/OneDrive/email, activate only the approved timers, and collect seven consecutive successful cycles.
+**Current focus:** All six implementation phases are complete. The next work is the approved production-cutover discussion: configure the chosen rclone remote outside V3, retire V2, install V3, validate real disks/remote/email, activate only the approved timers, and collect seven consecutive successful cycles.
 
 Phase 6 implementation is complete. The following remains deliberately deferred to production deployment:
 
 - **Disabling V2** (D-112 / user: "na implementacao do v3 vai ser necessario desativar o v2"). The repo units no longer boot-enable anything, but the live `backup.service` on the server is still V2's and still enabled.
 - **`systemctl enable backup.timer` on the real host**, plus `backupctl apply-config` to set the operator's chosen hour.
-- **The paths that have only ever run against stubs**: real UUID mounting, real `fsck` on the degraded destination disks, real `smartctl` output for those drives, real OneDrive credentials and a timed real upload (to replace the `UPLOAD_MAX_SECONDS=14400` guess), and a real SMTP send to the operator's inbox.
+- **The paths that have only ever run against stubs**: real UUID mounting, real `fsck` on the degraded destination disks, real `smartctl` output for those drives, the operator's configured rclone remote and a timed real upload (to replace the `UPLOAD_MAX_SECONDS=14400` guess), and a real SMTP send to the operator's inbox.
 - **Rollback**, since V2 must stay recoverable until V3 has produced a few good runs.
+
+### Quick Tasks Completed
+
+| # | Description | Date | Commit | Directory |
+|---|-------------|------|--------|-----------|
+| 260801-h6m | Tornar destino rclone independente do provedor | 2026-08-01 | b152bee | [260801-h6m-tornar-destino-rclone-independente-do-pr](./quick/260801-h6m-tornar-destino-rclone-independente-do-pr/) |
+
+Last activity: 2026-08-01 - Completed quick task 260801-h6m: Tornar destino rclone independente do provedor
 
 ## Verification Notes (Phase 6)
 
@@ -42,7 +50,7 @@ Verified on a disposable Ubuntu 24.04 VPS. **310/310 Bats tests pass**, ShellChe
 - Installer validation was corrected to verify candidate unit command paths before switching `current`; explicit `BACKUP_CONFIG` is now authoritative and cannot silently fall through to host `/etc` configuration.
 - Test isolation incident: the Windows-created bundle lost the executable bit on the Docker stub, so an early validation run reached the disposable host's real Docker and restarted containers. All previously running containers recovered; the pre-existing exited migration container remained exited. The helper now copies the stub into each test directory and forces mode `0755`, preventing fallback to the host Docker binary.
 
-**Not performed:** production V2 retirement, production V3 installation, timer activation, real disk/OneDrive/email validation, destructive RTC off/wake, and the seven-cycle production sign-off.
+**Not performed:** production V2 retirement, production V3 installation, timer activation, real disk/configured-rclone-remote/email validation, destructive RTC off/wake, and the seven-cycle production sign-off.
 
 **The decision that shaped Phase 5 (D-98/D-99):** severity is operator-tunable. Known conditions must stop escalating the subject, or a daily failure email on a server with permanently degraded disks stops being read. But acknowledged codes are suppressed *only* in the subject and severity computation, never in the report body, where they appear under known conditions. Hiding them would conceal a failing disk.
 

@@ -1,91 +1,145 @@
-# Deployment and seven-cycle validation
+<!-- generated-by: gsd-doc-writer -->
+# Implantação segura
 
-Phase 6 being code-complete does **not** mean V3 has been installed in
-production. Production cutover, timer activation and seven successful real
-cycles are three separate approvals. Discuss the production server before
-executing any command there.
+Este guia cobre uma instalação nova, a substituição de uma versão anterior e a
+ativação gradual das automações. O instalador coloca arquivos no host, mas não
+habilita nem inicia timers.
 
-## Prerequisites and backup
+## Layout instalado
 
-Install Bash, Bats, ShellCheck, jq, rsync, rclone, msmtp, util-linux (`flock`
-and `rtcwake`) and systemd tooling. Record the current V2 units and timer state,
-copy `/etc/backup-system` and email/rclone credentials to protected storage,
-and record the current Docker container list. Never add credentials to Git.
-
-Configure the desired provider separately with `sudo rclone config`. V3 does
-not create credentials or mounts. Set `RCLONE_REMOTE` (for example `gdrive:`),
-`RCLONE_PATH` and `RCLONE_CONFIG_FILE` in `backup.conf`, then confirm the remote
-with `sudo rclone lsd REMOTE: --max-depth 1 --config CONFIG_FILE`.
-Provider-specific mount units used by other applications are outside V3
-installer ownership and are neither replaced nor removed during cutover.
-
-Optional application mounts can be declared provider-neutrally in
-`RCLONE_MOUNTS` as `NAME|REMOTE_PATH|LOCAL_PATH|MODE`. `REMOTE_PATH` includes
-the configured rclone remote, for example:
-
-```bash
-RCLONE_MOUNTS=(
-    "backup|gdrive:SERVER-BACKUP|/SERVER-BACKUP|writes"
-    "fotos|gdrive:Pictures/Fotos|/FOTOS|readonly"
-)
+```text
+/opt/backup-system/releases/<release-id>/   código imutável
+/opt/backup-system/current                  link para a release ativa
+/etc/backup-system/                         configuração preservada
+/var/lib/backup-system/                     estado, execuções e spool
+/var/log/backup-system/                     logs e relatórios
 ```
 
-After installation, validate and explicitly enable only approved instances:
+Cada release contém `VERSION` com `release_id`, commit Git e data de instalação.
+
+## Checklist antes da mudança
+
+1. Escolha uma janela em que containers possam ficar indisponíveis durante o
+   rsync inicial.
+2. Confirme espaço em `DATA_DEST`, `ARCHIVE_DIR` e no remote.
+3. Registre `git rev-parse HEAD` e o estado atual de services, timers, crontab e
+   containers.
+4. Copie a configuração e a implementação anterior para armazenamento
+   protegido, incluindo rclone e msmtp.
+5. Confirme que existe um caminho de acesso ao host caso rede, Docker ou RTC
+   não volte.
+6. Não prossiga se `backup.service` estiver ativo ou se houver recuperação
+   Docker pendente.
+
+Exemplo de inventário, ajustando os caminhos ao host:
 
 ```bash
-sudo /opt/backup-system/current/bin/rclone-mount check backup
-sudo systemctl enable --now rclone-mount@backup.service
+sudo systemctl list-timers --all > timers-before.txt
+sudo systemctl list-unit-files 'backup*' > units-before.txt
+sudo docker ps --format '{{.Names}}' | sort > docker-before.txt
+sudo cp -a /etc/backup-system backup-system-config-before
 ```
 
-The installer never enables a mount instance, and `backup.service` never
-depends on one. Existing provider-specific units remain untouched until their
-operator deliberately retires them.
+Guarde esses arquivos fora do diretório que será substituído e proteja cópias
+com credenciais.
 
-On a disposable Linux host, run the safe verification first:
+## Instalação nova
 
 ```bash
-sudo tests/real-phase6-check.sh
+RELEASE_ID="v3-$(date +%Y%m%d-%H%M%S)-$(git rev-parse --short=12 HEAD)"
+sudo ./install.sh --dry-run --release-id "$RELEASE_ID"
+sudo ./install.sh --release-id "$RELEASE_ID"
 ```
 
-The default command cannot call `rtcwake -m off`. A real five-minute S5 test
-requires both `--rtcwake-off-test` and the exact confirmation environment value
-printed by the script. Obtain explicit approval immediately before that test.
+Configure `/etc/backup-system` seguindo
+[GETTING-STARTED.md](GETTING-STARTED.md). Depois confira:
 
-## Production cutover checklist (deferred)
+```bash
+readlink -f /opt/backup-system/current
+cat /opt/backup-system/current/VERSION
+systemctl is-active backup.service || true
+systemctl list-timers --all | grep -E 'backup|power-cycle' || true
+```
 
-1. Confirm a maintenance window and that rollback to the server's V2 copy is
-   available.
-2. Back up configuration and capture `systemctl is-enabled`/`is-active` for all
-   V2 units.
-3. Run `sudo ./install.sh --dry-run --release-id RELEASE_ID` and review every
-   reported mutation.
-4. Resolve any enabled `backup.service` conflict. `--retire-v2` is permitted
-   only at the approved cutover; it does not enable V3.
-5. Run the installer, inspect `/opt/backup-system/current/VERSION`, and verify
-   all installed units with `systemd-analyze verify`.
-6. Run one manual `backup.service` and confirm Docker recovery, the local
-   snapshot/archive, configured rclone remote size/checksum result and delivered
-   email.
-7. Apply the intended backup calendar with `backupctl apply-config`.
-8. Enable the backup timer as a distinct, reviewed action. Do not enable the
-   power-cycle timer yet.
+## Substituindo uma V2
 
-## Progressive RTC test
+Não execute os dois agendadores. Preserve primeiro o código, configuração,
+units e agenda da V2. Faça o dry-run com a opção que autoriza explicitamente a
+aposentadoria:
 
-Run `power-cycle check`, then `power-cycle show`, then
-`power-cycle test --seconds 300`. Confirm the alarm without a shutdown. Only in
-an approved window run `power-cycle run --seconds 300`, observe shutdown and
-wake, and verify Docker and backup state afterward. Firmware support for S5
-wake varies; keep the existing BIOS/cron startup fallback until seven real
-cycles pass. The installer never enables `power-cycle.timer`.
+```bash
+sudo ./install.sh --dry-run --release-id "$RELEASE_ID" --retire-v2
+sudo ./install.sh --release-id "$RELEASE_ID" --retire-v2
+```
 
-## Seven-cycle evidence
+`--retire-v2` desabilita `backup.timer` e `backup.service` legados antes de
+instalar as units V3. Ele não remove os dados da V2 e não ativa a agenda V3.
+Não use essa opção sem saber onde está a cópia recuperável da instalação
+anterior.
 
-Do not call the V3 rollout finished until seven consecutive real cycles have
-evidence in every column.
+## Ciclo manual de aceitação
 
-| Cycle | Wake/time | Backup result | Docker recovered | Local archive verified | Rclone remote verified | Email received | Operator/sign-off |
-|------:|-----------|---------------|------------------|------------------------|-------------------|----------------|-------------------|
+Mantenha todos os timers V3 desativados. Valide config, storage, rclone e email;
+depois execute exatamente um ciclo:
+
+```bash
+sudo systemctl start backup.service
+sudo /opt/backup-system/current/bin/backupctl status
+```
+
+Compare os containers ativos antes/depois e valide os artefatos conforme
+[TESTING.md](TESTING.md). Uma falha exige diagnóstico e, se aplicável,
+recuperação Docker antes de qualquer nova tentativa.
+
+## Ativação gradual
+
+Edite `BACKUP_ON_CALENDAR`, aplique o drop-in e valide o próximo horário:
+
+```bash
+sudo /opt/backup-system/current/bin/backupctl apply-config
+sudo systemctl enable --now backup.timer
+sudo systemctl enable --now backup-watchdog.timer backup-mail-retry.timer
+systemctl list-timers --all | grep -E 'backup|power-cycle'
+```
+
+O antigo `backup-report.timer` deve permanecer desativado: o email já integra o
+pipeline. `backup.service` é estático e deve ficar inativo entre execuções.
+
+## Power cycle opcional
+
+O timer de exemplo executa o desligamento às 01:00. O intervalo padrão de
+`POWER_CYCLE_WAKE_SECONDS=18000` programa despertar cinco horas depois, por
+volta de 06:00; um backup às 06:30 deixa margem para boot, rede, discos e NTP.
+
+Teste nesta ordem:
+
+```bash
+sudo /opt/backup-system/current/bin/power-cycle check
+sudo /opt/backup-system/current/bin/power-cycle show
+sudo /opt/backup-system/current/bin/power-cycle test --seconds 300
+sudo /opt/backup-system/current/bin/power-cycle show
+```
+
+`test` usa o modo RTC `no` e não desliga. Somente depois de comprovar em uma
+janela controlada que `power-cycle run --seconds 300` desliga e desperta o host,
+habilite:
+
+```bash
+sudo systemctl enable --now power-cycle.timer
+systemctl list-timers --all | grep power-cycle
+```
+
+O comando destrutivo recusa execução se o lock de backup estiver ocupado ou se
+existir uma captura Docker pendente. Firmware sem suporte a despertar de S5
+pode desligar sem voltar; mantenha acesso alternativo durante o teste.
+
+## Sete ciclos automáticos
+
+Considere a implantação aceita somente após sete ciclos consecutivos com
+evidência completa:
+
+| Ciclo | Wake/horário | Resultado | Docker | TAR local | Remote rclone | Email | Responsável |
+|---:|---|---|---|---|---|---|---|
 | 1 | | | | | | | |
 | 2 | | | | | | | |
 | 3 | | | | | | | |
@@ -94,6 +148,6 @@ evidence in every column.
 | 6 | | | | | | | |
 | 7 | | | | | | | |
 
-Rollback triggers include failed Docker recovery, missing/invalid artifacts,
-unverified remote uploads, missing reports, unexpected timer activation or a
-failed RTC wake. Stop timers and follow [recovery.md](recovery.md).
+Falha de recuperação Docker, artefato ausente/corrompido, upload não verificado,
+relatório perdido, timer inesperado ou host que não desperta são gatilhos para
+interromper a automação e seguir [recovery.md](recovery.md).

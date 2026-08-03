@@ -7,7 +7,8 @@ habilite timers antes de chegar à última seção.
 ## 1. Pré-requisitos
 
 Use Linux com systemd e acesso root. O pipeline exige Bash, `jq`, `rsync`,
-`flock`, `df`, `mountpoint`, `blkid`, `mount` e `date`. Para todos os recursos,
+`flock`, `df`, `mountpoint`, `findmnt`, `blkid`, `mount`, `fsck.ext4` e `date`.
+Para todos os recursos,
 instale também rclone, msmtp, smartmontools, utilitários ext4 e Docker.
 
 Em Debian/Ubuntu, uma base típica é:
@@ -72,6 +73,13 @@ STORAGES=(
 Descubra UUIDs com `sudo blkid`. O quarto campo de cada storage é `1` quando a
 falha deve bloquear o backup e `0` quando deve gerar apenas aviso. O destino
 que contém `DATA_DEST` é sempre tratado como crítico pelo módulo de storage.
+
+Entradas no `/etc/fstab` não são obrigatórias. É esperado que esses discos
+possam estar desmontados logo após o boot: a V3 valida primeiro a configuração,
+localiza cada dispositivo pelo UUID, verifica que ele não está montado em outro
+local, executa `fsck.ext4`, monta e valida o mountpoint. UUID vazio ou duplicado,
+mountpoint relativo, `/`, duplicado ou contendo travessia de diretório é
+rejeitado antes de qualquer operação no disco.
 
 Crie os diretórios somente depois de confirmar que os discos corretos estão
 montados:
@@ -150,10 +158,15 @@ sudo BACKUP_CONFIG=/etc/backup-system/backup.conf \
   /opt/backup-system/current/modules/preflight.sh
 sudo BACKUP_CONFIG=/etc/backup-system/backup.conf \
   /opt/backup-system/current/modules/storage.sh
+sudo BACKUP_CONFIG=/etc/backup-system/backup.conf \
+  /opt/backup-system/current/modules/preflight-paths.sh
 ```
 
-Confira também `df -h`, `mount`, `rclone lsd` e os UUIDs. Corrija qualquer
-falha antes de prosseguir.
+O primeiro preflight não exige que os discos já estejam montados. A validação
+definitiva de `DATA_DEST` ocorre em `preflight-paths`, depois de `storage`. O
+`ARCHIVE_DIR` é validado novamente pela etapa `archive` antes de criar qualquer
+diretório ou arquivo. Confira também `findmnt`, `df -h`, `rclone lsd` e os UUIDs.
+Corrija qualquer falha antes de prosseguir.
 
 ## 9. Execute um ciclo manual
 
@@ -161,12 +174,21 @@ Registre os containers ativos antes do teste e dispare a unit uma única vez:
 
 ```bash
 docker ps --format '{{.Names}}' | sort > /tmp/docker-before.txt
-sudo systemctl start backup.service
+sudo findmnt /mnt/backup /mnt/arquivo || true
+sudo systemctl start --no-block backup.service
+watch -n 5 sudo /opt/backup-system/current/bin/backupctl status
+```
+
+Depois que a execução terminar:
+
+```bash
+sudo findmnt /mnt/backup /mnt/arquivo
+df -hT /mnt/backup /mnt/arquivo
 sudo /opt/backup-system/current/bin/backupctl status
 sudo journalctl -u backup.service --since today
 ```
 
-A unit é `oneshot`; o comando `systemctl start` aguarda o término. Para
+A unit é `oneshot`; sem `--no-block`, `systemctl start` aguarda o término. Para
 acompanhar em outro terminal, consulte:
 
 ```bash
@@ -186,6 +208,20 @@ Ao final, confirme:
 
 Alertas SMART devem continuar visíveis. Eles não invalidam sozinhos um backup
 que foi produzido e verificado.
+
+Para provar que o snapshot não caiu na raiz, descubra o filesystem efetivo do
+destino. O alvo deve ser o mountpoint configurado, nunca `/`:
+
+```bash
+test "$(findmnt -nro TARGET -T /mnt/backup/snapshots)" = "/mnt/backup"
+```
+
+Em um teste controlado com o disco ausente, a execução deve falhar antes do
+Docker/rsync e este caminho não pode existir na raiz subjacente:
+
+```bash
+mountpoint -q /mnt/backup || test ! -e /mnt/backup/snapshots/Atual
+```
 
 ## 10. Aplique e ative a agenda
 

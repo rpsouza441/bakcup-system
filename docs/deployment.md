@@ -61,6 +61,85 @@ systemctl is-active backup.service || true
 systemctl list-timers --all | grep -E 'backup|power-cycle' || true
 ```
 
+## Atualizando uma V3 existente
+
+O instalador cria outra release e troca apenas o symlink `current`. Ele não
+substitui arquivos já existentes em `/etc/backup-system` e mantém estado e logs
+fora da release. Registre a release anterior antes da troca:
+
+```bash
+cd /root/backup-system-v3
+git pull --ff-only origin main
+
+OLD_RELEASE="$(basename "$(readlink -f /opt/backup-system/current)")"
+RELEASE_ID="v3-storage-order-$(date +%Y%m%d-%H%M%S)-$(git rev-parse --short=12 HEAD)"
+printf 'anterior=%s\nnova=%s\n' "$OLD_RELEASE" "$RELEASE_ID"
+
+systemctl is-active --quiet backup.service && {
+  echo "backup em execução; não instalar agora"
+  exit 1
+}
+
+sudo ./install.sh --dry-run --release-id "$RELEASE_ID"
+sudo ./install.sh --release-id "$RELEASE_ID"
+```
+
+O instalador valida as units, executa `systemctl daemon-reload` e não habilita
+timers novos. Confirme que a configuração foi preservada e teste a ordem sem
+montar os discos manualmente:
+
+```bash
+sudo bash -n /etc/backup-system/backup.conf
+readlink -f /opt/backup-system/current
+cat /opt/backup-system/current/VERSION
+
+sudo findmnt /storage0 /storage1 /storage2 /storage3 || true
+sudo systemctl start --no-block backup.service
+watch -n 5 sudo /opt/backup-system/current/bin/backupctl status
+```
+
+Ao final:
+
+```bash
+sudo findmnt /storage1 /storage2
+df -hT /storage1 /storage2
+sudo /opt/backup-system/current/bin/backupctl status
+test "$(findmnt -nro TARGET -T /storage2/backup-system-v3)" = /storage2
+```
+
+Para um teste controlado de storage ausente, mantenha timers desativados e não
+desmonte um filesystem em uso. Após confirmar que o UUID realmente não está
+disponível, a execução deve falhar antes de `docker-stop`; verifique que não foi
+criado snapshot na raiz subjacente:
+
+```bash
+mountpoint -q /storage2 || test ! -e /storage2/backup-system-v3/Atual
+```
+
+### Rollback da release
+
+Pare novas execuções, restaure qualquer captura Docker pendente e selecione a
+release registrada em `OLD_RELEASE`:
+
+```bash
+sudo systemctl disable --now backup.timer power-cycle.timer
+sudo systemctl stop backup.service || true
+
+if sudo test -s /run/backup-system/docker-running.list; then
+  sudo /opt/backup-system/current/bin/docker-recover \
+    --state /run/backup-system/docker-running.list
+fi
+
+sudo ./install.sh --dry-run --rollback "$OLD_RELEASE"
+sudo ./install.sh --rollback "$OLD_RELEASE"
+readlink -f /opt/backup-system/current
+sudo /opt/backup-system/current/bin/backupctl status
+```
+
+Somente reative `backup.timer` depois de validar a release anterior. O rollback
+troca código e units; não apaga `/etc/backup-system`, `/var/lib/backup-system`,
+`/var/log/backup-system` nem artefatos de backup.
+
 ## Substituindo uma V2
 
 Não execute os dois agendadores. Preserve primeiro o código, configuração,

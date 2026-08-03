@@ -85,16 +85,40 @@ teardown() {
     [[ "$codes" == *"PREFLIGHT_PATH_MISSING"* ]]
 }
 
-@test "a destination on the root filesystem fails with PREFLIGHT_DEST_NOT_MOUNTED" {
-    # df reporting "/" means the backup disk is not mounted. Writing there
-    # would quietly fill the root disk, so this must be a failure.
+@test "base preflight does not require DATA_DEST to be mounted yet" {
+    # Destination validation belongs after storage. This is the boot-time
+    # regression: physical disks are intentionally not in /etc/fstab.
     export STUB_DF_MOUNT="/"
+
+    run_module preflight
+
+    [ "$(module_status preflight)" = "SUCCESS" ]
+    ! grep -q '^df ' "$STUB_CALL_LOG"
+}
+
+@test "malformed STORAGES fails before any disk command" {
+    stub_config_storages "uuid:relative:bad:1"
+
+    run_module preflight
+
+    [ "$(module_status preflight)" = "FAILED" ]
+    [ "$(module_reason preflight)" = "PREFLIGHT_STORAGE_CONFIG_INVALID" ]
+    codes=$(module_issue_codes preflight)
+    [[ "$codes" == *"STORAGE_ENTRY_INVALID"* ]]
+    ! grep -Eq '^(blkid|fsck.ext4|mount )' "$STUB_CALL_LOG"
+}
+
+@test "duplicate UUID and mountpoint are rejected" {
+    stub_config_storages \
+        "same-uuid:${TEST_TMP_DIR}/storage:a:1" \
+        "same-uuid:${TEST_TMP_DIR}/storage:b:0"
 
     run_module preflight
 
     [ "$(module_status preflight)" = "FAILED" ]
     codes=$(module_issue_codes preflight)
-    [[ "$codes" == *"PREFLIGHT_DEST_NOT_MOUNTED"* ]]
+    [[ "$codes" == *"STORAGE_UUID_DUPLICATE"* ]]
+    [[ "$codes" == *"STORAGE_MOUNT_DUPLICATE"* ]]
 }
 
 @test "an unsynchronised clock fails after the bounded wait" {

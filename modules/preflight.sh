@@ -18,6 +18,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "${SCRIPT_DIR}/lib/config.sh"
 # shellcheck disable=SC1091
 source "${SCRIPT_DIR}/lib/disk.sh"
+# shellcheck disable=SC1091
+source "${SCRIPT_DIR}/lib/storage-config.sh"
 
 ISSUES=$(mktemp)
 trap 'rm -f "$ISSUES"' EXIT
@@ -54,8 +56,8 @@ ok() {
 # daemon as "nothing was running", so duplicating that judgement here would
 # block a backup that is otherwise perfectly able to run.
 # -----------------------------------------------------------------------------
-REQUIRED_COMMANDS="rsync jq flock df mountpoint blkid mount date"
-OPTIONAL_COMMANDS="smartctl docker fsck.ext4 timedatectl"
+REQUIRED_COMMANDS="rsync jq flock df mountpoint findmnt blkid mount date"
+OPTIONAL_COMMANDS="smartctl docker timedatectl"
 
 echo "--- commands ---"
 for cmd in $REQUIRED_COMMANDS; do
@@ -89,6 +91,18 @@ case "$config_rc" in
             [ -n "$key" ] || continue
             fail PREFLIGHT_CONFIG_INCOMPLETE "$key"
         done < <(config_missing_keys)
+
+        if [ "$(storages_count)" -gt 0 ] && ! command -v fsck.ext4 >/dev/null 2>&1; then
+            fail PREFLIGHT_COMMAND_MISSING "fsck.ext4"
+        fi
+
+        while IFS=$'\t' read -r code context; do
+            [ -n "$code" ] || continue
+            add_issue "$code" "$context"
+            FAILURES=$((FAILURES + 1))
+            [ -z "$PRIMARY_REASON" ] && PRIMARY_REASON="PREFLIGHT_STORAGE_CONFIG_INVALID"
+            echo "FAIL  $code: $context"
+        done < <(storage_config_issues)
         ;;
     2)
         fail PREFLIGHT_CONFIG_UNREADABLE "configuration file could not be sourced"
@@ -99,27 +113,26 @@ case "$config_rc" in
 esac
 
 # -----------------------------------------------------------------------------
-# 3. Paths
+# 3. Paths that must exist before storage mutation
 # -----------------------------------------------------------------------------
 echo "--- paths ---"
 if [ -n "${DATA_SOURCE:-}" ]; then
-    if disk_path_readable "$DATA_SOURCE"; then
+    if [[ "$DATA_SOURCE" != /* ]]; then
+        fail PREFLIGHT_PATH_INVALID "DATA_SOURCE=$DATA_SOURCE"
+    elif disk_path_readable "$DATA_SOURCE"; then
         ok "source $DATA_SOURCE"
     else
         fail PREFLIGHT_PATH_MISSING "DATA_SOURCE=$DATA_SOURCE"
     fi
 fi
 
-if [ -n "${DATA_DEST:-}" ]; then
-    # A destination that resolves to the root filesystem means the backup disk
-    # is not mounted. Writing there would quietly fill the root disk, so it is
-    # treated as a failure rather than a warning.
-    if disk_dest_on_mounted_storage "$DATA_DEST"; then
-        ok "destination $DATA_DEST is on mounted storage"
-    else
-        fail PREFLIGHT_DEST_NOT_MOUNTED "DATA_DEST=$DATA_DEST resolves to the root filesystem"
+for configured_path in DATA_DEST ARCHIVE_DIR; do
+    value="${!configured_path:-}"
+    [ -n "$value" ] || continue
+    if [[ "$value" != /* ]] || [ "$value" = "/" ]; then
+        fail PREFLIGHT_PATH_INVALID "$configured_path=$value"
     fi
-fi
+done
 
 # -----------------------------------------------------------------------------
 # 4. Clock

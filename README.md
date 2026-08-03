@@ -15,8 +15,11 @@ de instalação e rollback previsíveis.
 
 ## O que ele faz
 
-- verifica dependências, relógio, discos configurados, espaço livre e SMART;
-- monta storages físicos por UUID e registra alertas de filesystem;
+- valida configuração e comandos antes de qualquer operação de disco;
+- localiza e monta storages físicos por UUID, mesmo sem entradas no
+  `/etc/fstab`, e registra alertas de filesystem;
+- confirma os destinos somente depois da montagem e bloqueia qualquer fallback
+  silencioso para o filesystem raiz;
 - mantém um espelho em `DATA_DEST/Atual` e versões incrementais datadas;
 - reduz a indisponibilidade: Docker fica parado somente durante o rsync;
 - cria um `tar.gz` ou `tar.zst`, valida o TAR e grava tamanho e SHA-256;
@@ -43,10 +46,16 @@ O [índice da documentação](docs/README.md) reúne os guias por objetivo.
 ## Visão rápida do fluxo
 
 ```text
-preflight → storage → SMART → limpeza → parar Docker → rsync → restaurar Docker
-                                                        ↓
-                         email ← retenção ← rclone ← arquivo verificado
+preflight básico → storage → validar destinos → SMART/limpeza → parar Docker
+                                                              ↓
+email ← retenção ← rclone ← arquivo verificado ← restaurar Docker ← rsync
 ```
+
+Os discos físicos podem começar desmontados após o boot. `storage` resolve cada
+entrada de `STORAGES` pelo UUID, executa `fsck.ext4` somente quando o dispositivo
+não está montado, monta e verifica o mountpoint. Só então o pipeline aceita
+`DATA_DEST`. Se o disco não aparecer, o snapshot não começa e nada é gravado na
+raiz.
 
 SMART é informativo: os alertas aparecem no relatório, mas não transformam um
 backup utilizável em falha. O estado final separa quatro dimensões: backup

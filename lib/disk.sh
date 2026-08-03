@@ -45,6 +45,15 @@ disk_is_mountpoint() {
     timeout "$DISK_CMD_TIMEOUT" mountpoint -q "$1" 2>/dev/null
 }
 
+# Echoes the first mount target using DEVICE as its source. This guard prevents
+# fsck from touching a filesystem mounted somewhere other than its configured
+# mountpoint.
+disk_device_mountpoint() {
+    local device="$1"
+    timeout "$DISK_CMD_TIMEOUT" findmnt -rn -S "$device" -o TARGET 2>/dev/null \
+        | head -n 1
+}
+
 # -----------------------------------------------------------------------------
 # disk_mount_of PATH
 #

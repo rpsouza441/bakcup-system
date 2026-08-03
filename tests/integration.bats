@@ -46,6 +46,7 @@ teardown() {
     [ -f "$result_file" ]
 
     [ "$(jq -r '.modules["preflight"].status' "$result_file")" = "SUCCESS" ]
+    [ "$(jq -r '.modules["preflight-paths"].status' "$result_file")" = "SUCCESS" ]
     [ "$(jq -r '.modules["docker-stop"].status' "$result_file")" = "SUCCESS" ]
     [ "$(jq -r '.modules["rsync"].status' "$result_file")" = "SUCCESS" ]
     [ "$(jq -r '.modules["docker-start"].status' "$result_file")" = "SUCCESS" ]
@@ -55,6 +56,54 @@ teardown() {
     stub_is_running c1
     stub_is_running c2
     [ ! -f "$DOCKER_STATE_FILE" ]
+}
+
+@test "missing destination UUID skips Docker and snapshot but still emails" {
+    dest_mount="${TEST_TMP_DIR}/storage2"
+    export DATA_DEST="${dest_mount}/backup-system-v3"
+    mkdir -p "$dest_mount"
+    stub_config_storages "missing-uuid:${dest_mount}:storage2:1"
+    export STUB_DF_MOUNT_FROM_MOUNTED=1
+
+    run "${REPO_ROOT}/bin/backup-run" "missing-storage"
+    [ "$status" -eq 1 ]
+
+    result_file="${BACKUP_STATE_DIR}/runs/missing-storage/result.json"
+    [ "$(jq -r '.modules.storage.reason_code' "$result_file")" = "STORAGE_DEST_UNAVAILABLE" ]
+    [ "$(jq -r '.modules["docker-stop"].status' "$result_file")" = "SKIPPED" ]
+    [ "$(jq -r '.modules.rsync.status' "$result_file")" = "SKIPPED" ]
+    [ "$(jq -r '.modules.email.status' "$result_file")" != "PENDING" ]
+    [ ! -e "${DATA_DEST}/Atual" ]
+}
+
+@test "missing separate archive storage preserves snapshot and fails archive explicitly" {
+    dest_mount="${TEST_TMP_DIR}/storage2"
+    archive_mount="${TEST_TMP_DIR}/storage1"
+    export DATA_DEST="${dest_mount}/backup-system-v3"
+    export ARCHIVE_DIR="${archive_mount}/backup-system-v3-archive"
+    mkdir -p "$dest_mount" "$archive_mount"
+    stub_disk "uuid-dest" "/dev/sdb1" "$dest_mount" 0
+    stub_config_storages \
+        "uuid-dest:${dest_mount}:storage2:1" \
+        "missing-archive:${archive_mount}:storage1:0"
+    stub_free_space_gb 500
+    export STUB_DF_MOUNT_FROM_MOUNTED=1
+
+    run "${REPO_ROOT}/bin/backup-run" "missing-archive-storage"
+    [ "$status" -eq 1 ]
+
+    result_file="${BACKUP_STATE_DIR}/runs/missing-archive-storage/result.json"
+    [ "$(jq -r '.modules.storage.status' "$result_file")" = "WARNING" ]
+    [ "$(jq -r '.modules.rsync.status' "$result_file")" = "SUCCESS" ]
+    [ "$(jq -r '.modules.archive.status' "$result_file")" = "FAILED" ]
+    [ "$(jq -r '.modules.archive.reason_code' "$result_file")" = "ARCHIVE_DEST_NOT_MOUNTED" ]
+    [ "$(jq -r '.aggregate.backup_status' "$result_file")" = "WARNING" ]
+    [ "$(jq -r '.aggregate.archive_status' "$result_file")" = "FAILED" ]
+    [ "$(jq -r '.aggregate.docker_status' "$result_file")" = "SUCCESS" ]
+    [ -f "${DATA_DEST}/Atual/file" ]
+    [ ! -e "$ARCHIVE_DIR" ]
+    stub_is_running c1
+    stub_is_running c2
 }
 
 @test "log directory contains orchestrator.log and one log file per module" {

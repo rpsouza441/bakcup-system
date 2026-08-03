@@ -96,6 +96,17 @@ teardown() {
     [ -z "$(find "$ARCHIVE_DIR" -name 'backup_*' -print -quit)" ]
 }
 
+@test "an unmounted archive destination fails before creating a directory" {
+    export ARCHIVE_DIR="${TEST_TMP_DIR}/unmounted/archive"
+    export STUB_DF_MOUNT="/"
+
+    run_module archive
+
+    [ "$(module_status archive)" = "FAILED" ]
+    [ "$(module_reason archive)" = "ARCHIVE_DEST_NOT_MOUNTED" ]
+    [ ! -e "$ARCHIVE_DIR" ]
+}
+
 @test "an empty snapshot directory is refused" {
     rm -rf "${DATA_DEST}/Atual"
     mkdir -p "${DATA_DEST}/Atual"

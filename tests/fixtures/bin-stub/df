@@ -40,6 +40,22 @@ if [ "$grow" -ne 0 ]; then
 fi
 
 mount="${STUB_DF_MOUNT:-/stub}"
+if [ "${STUB_DF_MOUNT_FROM_MOUNTED:-0}" = "1" ]; then
+    target="${@: -1}"
+    mount="/"
+    if [ -f "${STUB_MOUNTED:-}" ]; then
+        while IFS= read -r candidate; do
+            [ -n "$candidate" ] || continue
+            case "$target" in
+                "$candidate"|"$candidate"/*)
+                    if [ "$mount" = "/" ] || [ "${#candidate}" -gt "${#mount}" ]; then
+                        mount="$candidate"
+                    fi
+                    ;;
+            esac
+        done < "$STUB_MOUNTED"
+    fi
+fi
 total_kb=$((free_kb * 4 + 1048576))
 used_kb=$((total_kb - free_kb))
 

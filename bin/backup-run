@@ -69,11 +69,12 @@ echo "backup-run: starting run $RUN_ID"
 # -----------------------------------------------------------------------------
 # Pipeline (Phase 4) - see 04-PLAN.md section 4.1.
 #
-# preflight
+# preflight      base config/tool/source validation; no mounted-destination assumption
 # storage        --depends preflight
+# preflight-paths --depends storage       validates DATA_DEST after mounting
 # smart          --depends preflight        informational, excluded from aggregates
-# cleanup-pre    --depends storage
-# docker-stop    --depends storage
+# cleanup-pre    --depends preflight-paths
+# docker-stop    --depends preflight-paths
 # rsync          --depends docker-stop cleanup-pre
 # docker-restore --depends rsync            containers back up before compression
 # archive        --depends docker-restore
@@ -106,10 +107,12 @@ SNAPSHOT_SCRIPT="${SNAPSHOT_SCRIPT:-${MODULES_DIR}/rsync.sh}"
 
 register_module preflight --script "${MODULES_DIR}/preflight.sh"
 register_module storage --depends preflight --script "${MODULES_DIR}/storage.sh"
+register_module preflight-paths --depends storage \
+    --script "${MODULES_DIR}/preflight-paths.sh"
 register_module smart --depends preflight --dimension none \
     --script "${MODULES_DIR}/smart.sh"
-register_module cleanup-pre --depends storage --script "${MODULES_DIR}/cleanup-pre.sh"
-register_module docker-stop --depends storage --dimension docker \
+register_module cleanup-pre --depends preflight-paths --script "${MODULES_DIR}/cleanup-pre.sh"
+register_module docker-stop --depends preflight-paths --dimension docker \
     --script "${MODULES_DIR}/docker-stop.sh"
 register_module rsync --depends "docker-stop cleanup-pre" --script "$SNAPSHOT_SCRIPT"
 register_module docker-restore --depends rsync --dimension docker \

@@ -1,0 +1,22 @@
+#!/bin/bash
+# Stub: findmnt -rn -S <device> -o TARGET
+# Map lines in STUB_FINDMNT_MAP use: <device> <target>.
+set -uo pipefail
+
+[ -n "${STUB_CALL_LOG:-}" ] && printf 'findmnt %s\n' "$*" >> "$STUB_CALL_LOG"
+
+device=""
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        -S)
+            shift
+            device="${1:-}"
+            ;;
+    esac
+    shift
+done
+
+if [ -n "$device" ] && [ -f "${STUB_FINDMNT_MAP:-}" ]; then
+    awk -v d="$device" '$1 == d { print $2; exit }' "$STUB_FINDMNT_MAP"
+fi
+exit 0

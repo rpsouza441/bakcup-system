@@ -60,6 +60,8 @@ declare -gA BACKUP_REASON_CATALOG=(
     ["PREFLIGHT_CONFIG_MISSING"]="No configuration file could be found"
     ["PREFLIGHT_CONFIG_UNREADABLE"]="Configuration file exists but could not be loaded"
     ["PREFLIGHT_CONFIG_INCOMPLETE"]="Configuration is missing a required key"
+    ["PREFLIGHT_STORAGE_CONFIG_INVALID"]="STORAGES contains an unsafe or malformed entry"
+    ["PREFLIGHT_PATH_INVALID"]="A configured path is not an absolute safe path"
     ["PREFLIGHT_PATH_MISSING"]="A required path does not exist or is not readable"
     ["PREFLIGHT_DEST_NOT_MOUNTED"]="Backup destination is not on mounted storage"
     ["PREFLIGHT_CLOCK_UNSYNCED"]="System clock is not synchronised after waiting"
@@ -69,6 +71,12 @@ declare -gA BACKUP_REASON_CATALOG=(
     # Storage mounting (Phase 3)
     # ---------------------------------------------------------------------
     ["STORAGE_UUID_NOT_FOUND"]="Disk UUID did not appear within the retry window"
+    ["STORAGE_ENTRY_INVALID"]="A STORAGES entry is malformed or unsafe"
+    ["STORAGE_UUID_DUPLICATE"]="The same UUID appears more than once in STORAGES"
+    ["STORAGE_MOUNT_DUPLICATE"]="The same mountpoint appears more than once in STORAGES"
+    ["STORAGE_CONFIG_INVALID"]="Storage refused to mutate disks because its configuration is invalid"
+    ["STORAGE_COMMAND_MISSING"]="A command required for safe storage handling is unavailable"
+    ["STORAGE_DEVICE_ALREADY_MOUNTED"]="Resolved device is already mounted at another path"
     ["STORAGE_FSCK_REPAIRED"]="fsck corrected filesystem errors"
     ["STORAGE_FSCK_REBOOT_ADVISED"]="fsck corrected errors and advises a reboot"
     ["STORAGE_FSCK_UNCORRECTED"]="fsck left uncorrected errors: the disk is failing"
@@ -112,6 +120,7 @@ declare -gA BACKUP_REASON_CATALOG=(
     # Archive creation (Phase 4)
     # ---------------------------------------------------------------------
     ["ARCHIVE_SNAPSHOT_MISSING"]="Snapshot directory does not exist; nothing to archive"
+    ["ARCHIVE_DEST_NOT_MOUNTED"]="Archive destination is not on mounted storage"
     ["ARCHIVE_SNAPSHOT_EMPTY"]="Snapshot directory is empty; refusing to archive nothing"
     ["ARCHIVE_INSUFFICIENT_SPACE"]="Not enough free space to create the archive"
     ["ARCHIVE_TAR_FAILED"]="tar failed while creating the archive"

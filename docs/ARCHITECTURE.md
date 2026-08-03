@@ -29,28 +29,46 @@ flowchart TD
 | estado | `lib/state.sh` | escrita atômica de `result.json` |
 | logs | `lib/logging.sh` | log do orquestrador e de cada módulo |
 | configuração | `lib/config.sh` | carrega config externa e aplica padrões |
+| contrato de storage | `lib/storage-config.sh` | valida `STORAGES` e associa caminhos com limite correto |
 | operação | `modules/*.sh` | uma responsabilidade de backup por módulo |
 | controle | `bin/backupctl` | status, agenda e spool |
 | implantação | `install.sh`, `lib/deploy.sh` | releases imutáveis e seleção atômica |
 
 ## Ordem do pipeline
 
-1. `preflight` valida comandos, configuração, caminhos e relógio.
-2. `storage` localiza UUIDs, verifica e monta discos.
-3. `smart` coleta saúde e temperatura; seus alertas não entram nos agregados.
-4. `cleanup-pre` tenta liberar espaço com regras conservadoras.
-5. `docker-stop` captura e para apenas containers ativos.
-6. `rsync` atualiza `DATA_DEST/Atual` e guarda versões substituídas na pasta
+1. `preflight` valida comandos, sintaxe/configuração, `STORAGES`, `DATA_SOURCE`
+   e relógio, sem exigir discos já montados.
+2. `storage` resolve UUIDs, recusa dispositivos já montados em outro caminho,
+   executa fsck apenas desmontado, monta e verifica os mountpoints.
+3. `preflight-paths` confirma que `DATA_DEST` está em filesystem montado e não
+   na raiz. Falha aqui impede `docker-stop`, rsync e qualquer escrita do snapshot.
+4. `smart` coleta saúde e temperatura; seus alertas não entram nos agregados.
+5. `cleanup-pre` tenta liberar espaço com regras conservadoras.
+6. `docker-stop` captura e para apenas containers ativos.
+7. `rsync` atualiza `DATA_DEST/Atual` e guarda versões substituídas na pasta
    datada.
-7. `docker-restore` devolve os serviços imediatamente após o snapshot.
-8. `archive` comprime o snapshot, testa o TAR e calcula SHA-256.
-9. `cloud-upload` envia para staging, verifica e promove no remote.
-10. `retention` limpa artefatos antigos sem remover o último válido.
-11. `docker-start` é um finalizador idempotente de segurança.
-12. `email` roda depois do cálculo do resultado e entrega ou guarda o relatório.
+8. `docker-restore` devolve os serviços imediatamente após o snapshot.
+9. `archive` valida que `ARCHIVE_DIR` está montado fora da raiz, comprime o
+   snapshot, testa o TAR e calcula SHA-256.
+10. `cloud-upload` envia para staging, verifica e promove no remote.
+11. `retention` limpa artefatos antigos sem remover o último válido.
+12. `docker-start` é um finalizador idempotente de segurança.
+13. `email` roda depois do cálculo do resultado e entrega ou guarda o relatório.
 
 Dependências malsucedidas produzem `SKIPPED`; elas não encerram o processo de
 forma abrupta. Finalizadores executam mesmo após falha ou sinal.
+
+Essa divisão permite iniciar depois de um boot sem `/etc/fstab`: validações que
+não dependem de montagem continuam antes das operações de disco; validações de
+destino ficam depois. Se o disco de `DATA_DEST` faltar, nada para o Docker e o
+snapshot não roda. Se apenas o storage separado de `ARCHIVE_DIR` faltar, o
+snapshot local ainda pode terminar e o Docker é restaurado, mas `archive` falha
+explicitamente, upload é pulado e os agregados continuam distinguindo backup,
+arquivo, nuvem e Docker. Em nenhum caso a raiz é aceita como substituta.
+
+`storage_mount_for_path` usa fronteira de caminho e escolhe o mountpoint válido
+mais longo: `/storage2/backup` pertence a `/storage2`, enquanto
+`/storage20/backup` não pertence.
 
 ## Segurança Docker
 

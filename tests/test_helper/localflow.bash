@@ -15,6 +15,7 @@ localflow_test_setup() {
     export STUB_BLKID_MAP="${TEST_TMP_DIR}/blkid-map"
     export STUB_MOUNTED="${TEST_TMP_DIR}/mounted"
     export STUB_FSCK_CODES="${TEST_TMP_DIR}/fsck-codes"
+    export STUB_FINDMNT_MAP="${TEST_TMP_DIR}/findmnt-map"
     export STUB_SMART_DEVICES="${TEST_TMP_DIR}/smart-devices"
     export STUB_NTP_COUNTER="${TEST_TMP_DIR}/ntp-counter"
 
@@ -22,6 +23,7 @@ localflow_test_setup() {
     : > "$STUB_BLKID_MAP"
     : > "$STUB_MOUNTED"
     : > "$STUB_FSCK_CODES"
+    : > "$STUB_FINDMNT_MAP"
     : > "$STUB_SMART_DEVICES"
 
     # Keep the suite fast: real defaults would wait minutes for NTP.
@@ -53,6 +55,11 @@ stub_disk() {
 # stub_already_mounted <mount_point>
 stub_already_mounted() {
     printf '%s\n' "$1" >> "$STUB_MOUNTED"
+}
+
+# Marks a resolved device as mounted elsewhere, independently of mountpoint.
+stub_device_mounted_at() {
+    printf '%s %s\n' "$1" "$2" >> "$STUB_FINDMNT_MAP"
 }
 
 # stub_smart_device <device> <type> <health> <realloc> <pending> <offline_unc> <temp>

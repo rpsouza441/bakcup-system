@@ -146,6 +146,44 @@ teardown() {
     [[ "$codes" == *"STORAGE_MOUNT_FAILED"* ]]
 }
 
+@test "mount success without a verified mountpoint is FAILED" {
+    stub_disk "uuid-dest" "/dev/sdb1" "$DEST_MOUNT" 0
+    export STUB_MOUNT_NO_RECORD_UUIDS="uuid-dest"
+    stub_config_storages "uuid-dest:${DEST_MOUNT}:storage2:1"
+
+    run_module storage
+
+    [ "$(module_status storage)" = "FAILED" ]
+    codes=$(module_issue_codes storage)
+    [[ "$codes" == *"STORAGE_VERIFY_FAILED"* ]]
+}
+
+@test "a device mounted elsewhere never receives fsck" {
+    stub_disk "uuid-dest" "/dev/sdb1" "$DEST_MOUNT" 0
+    stub_device_mounted_at "/dev/sdb1" "/somewhere-else"
+    stub_config_storages "uuid-dest:${DEST_MOUNT}:storage2:1"
+
+    run_module storage
+
+    [ "$(module_status storage)" = "FAILED" ]
+    codes=$(module_issue_codes storage)
+    [[ "$codes" == *"STORAGE_DEVICE_ALREADY_MOUNTED"* ]]
+    ! grep -q '^fsck.ext4' "$STUB_CALL_LOG"
+    ! grep -q '^mount UUID=' "$STUB_CALL_LOG"
+}
+
+@test "invalid storage config performs no UUID lookup fsck or mount" {
+    stub_config_storages \
+        "same-uuid:${DEST_MOUNT}:a:1" \
+        "same-uuid:${DEST_MOUNT}:b:0"
+
+    run_module storage
+
+    [ "$(module_status storage)" = "FAILED" ]
+    [ "$(module_reason storage)" = "STORAGE_CONFIG_INVALID" ]
+    ! grep -Eq '^(blkid|fsck.ext4|mount )' "$STUB_CALL_LOG"
+}
+
 @test "no configured storages is a WARNING, not a failure" {
     stub_config_storages
 

@@ -53,6 +53,14 @@ MIN_FREE_GB="${MIN_FREE_GB:-50}"
 # -----------------------------------------------------------------------------
 # Guards
 # -----------------------------------------------------------------------------
+if [ -z "$ARCHIVE_DIR" ] || ! disk_dest_on_mounted_storage "$ARCHIVE_DIR"; then
+    echo "Archive destination $ARCHIVE_DIR is not on mounted storage; refusing to write"
+    add_issue ARCHIVE_DEST_NOT_MOUNTED "$ARCHIVE_DIR"
+    emit ARCHIVE_DEST_NOT_MOUNTED \
+        "Archive destination is not mounted; local snapshot remains valid but no archive was attempted"
+    exit 1
+fi
+
 if [ ! -d "$SNAPSHOT_DIR" ]; then
     echo "Snapshot directory $SNAPSHOT_DIR does not exist"
     add_issue ARCHIVE_SNAPSHOT_MISSING "$SNAPSHOT_DIR"

@@ -34,6 +34,10 @@ if [ -n "${STUB_MOUNT_FAIL_UUIDS:-}" ] && [[ " $STUB_MOUNT_FAIL_UUIDS " == *" $u
 fi
 
 mkdir -p "$target"
+if [ -n "${STUB_MOUNT_NO_RECORD_UUIDS:-}" ] && \
+    [[ " $STUB_MOUNT_NO_RECORD_UUIDS " == *" $uuid "* ]]; then
+    exit 0
+fi
 if [ -n "${STUB_MOUNTED:-}" ]; then
     grep -qxF "$target" "$STUB_MOUNTED" 2>/dev/null || printf '%s\n' "$target" >> "$STUB_MOUNTED"
 fi

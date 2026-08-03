@@ -26,6 +26,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "${SCRIPT_DIR}/lib/config.sh"
 # shellcheck disable=SC1091
 source "${SCRIPT_DIR}/lib/disk.sh"
+# shellcheck disable=SC1091
+source "${SCRIPT_DIR}/lib/storage-config.sh"
 
 config_load "$SCRIPT_DIR" || true
 config_apply_defaults
@@ -122,42 +124,6 @@ classify_fsck() {
 }
 
 # -----------------------------------------------------------------------------
-# Identify which configured storage holds the backup destination.
-# -----------------------------------------------------------------------------
-# Counting an array that may be unset needs the ${VAR+x} guard under `set -u`;
-# `${#STORAGES[@]:-0}` looks plausible but is not valid substitution syntax, and
-# bash reports "bad substitution" and treats the enclosing test as false - which
-# silently disabled destination detection entirely.
-storages_count() {
-    if [ -n "${STORAGES+x}" ]; then
-        printf '%s\n' "${#STORAGES[@]}"
-    else
-        printf '0\n'
-    fi
-}
-
-DEST_MOUNT=""
-if [ -n "${DATA_DEST:-}" ] && [ "$(storages_count)" -gt 0 ]; then
-    for entry in "${STORAGES[@]}"; do
-        IFS=':' read -r _uuid mount_point _label _critical <<< "$entry"
-        case "$DATA_DEST/" in
-            "$mount_point"/*)
-                # Longest matching mount point wins, for nested mounts.
-                if [ "${#mount_point}" -gt "${#DEST_MOUNT}" ]; then
-                    DEST_MOUNT="$mount_point"
-                fi
-                ;;
-        esac
-    done
-fi
-
-if [ -n "$DEST_MOUNT" ]; then
-    echo "Backup destination lives on $DEST_MOUNT"
-else
-    echo "No configured storage matches DATA_DEST=${DATA_DEST:-}; no disk is destination-critical"
-fi
-
-# -----------------------------------------------------------------------------
 # Process each storage
 # -----------------------------------------------------------------------------
 if [ "$(storages_count)" -eq 0 ]; then
@@ -165,6 +131,47 @@ if [ "$(storages_count)" -eq 0 ]; then
     emit STORAGE_NONE_CONFIGURED "No storages are configured; nothing to mount"
     echo "storage WARNING: no storages configured"
     exit 2
+fi
+
+if ! storage_config_is_valid; then
+    while IFS=$'\t' read -r code context; do
+        [ -n "$code" ] || continue
+        add_issue "$code" "$context"
+        echo "storage config invalid: $code: $context"
+    done < <(storage_config_issues)
+    emit STORAGE_CONFIG_INVALID \
+        "Storage configuration is invalid; no UUID lookup, fsck or mount was attempted"
+    echo "storage FAILED: invalid configuration"
+    exit 1
+fi
+
+# storage.sh is also useful as a standalone diagnostic. Fail closed here even
+# when the base preflight was not run: a missing inspection/fsck command must
+# never degrade into an unchecked mount or a skipped filesystem check.
+MISSING_COMMANDS=()
+for required_command in blkid mountpoint findmnt mount fsck.ext4; do
+    command -v "$required_command" >/dev/null 2>&1 || \
+        MISSING_COMMANDS+=("$required_command")
+done
+
+if [ "${#MISSING_COMMANDS[@]}" -gt 0 ]; then
+    missing_list="${MISSING_COMMANDS[*]}"
+    add_issue STORAGE_COMMAND_MISSING "$missing_list"
+    emit STORAGE_COMMAND_MISSING \
+        "Required storage command(s) missing: $missing_list; no disk mutation was attempted"
+    echo "storage FAILED: missing required command(s): $missing_list"
+    exit 1
+fi
+
+DEST_MOUNT=""
+if [ -n "${DATA_DEST:-}" ]; then
+    DEST_MOUNT=$(storage_mount_for_path "$DATA_DEST" || true)
+fi
+
+if [ -n "$DEST_MOUNT" ]; then
+    echo "Backup destination lives on $DEST_MOUNT"
+else
+    echo "No configured storage matches DATA_DEST=${DATA_DEST:-}; no disk is destination-critical"
 fi
 
 MOUNTED=0
@@ -203,13 +210,17 @@ for entry in "${STORAGES[@]}"; do
     fi
     echo "  UUID $uuid -> $device"
 
-    if command -v fsck.ext4 >/dev/null 2>&1; then
-        fsck_code=0
-        fsck.ext4 -y "$device" || fsck_code=$?
-        classify_fsck "$device" "$label" "$fsck_code" || WARNED=$((WARNED + 1))
-    else
-        echo "  fsck.ext4 unavailable; skipping check"
+    mounted_at=$(disk_device_mountpoint "$device" || true)
+    if [ -n "$mounted_at" ]; then
+        echo "  device is already mounted at $mounted_at; refusing fsck and a second mount"
+        add_issue STORAGE_DEVICE_ALREADY_MOUNTED "$label ($device at $mounted_at)"
+        FAILED=$((FAILED + 1))
+        continue
     fi
+
+    fsck_code=0
+    fsck.ext4 -y "$device" || fsck_code=$?
+    classify_fsck "$device" "$label" "$fsck_code" || WARNED=$((WARNED + 1))
 
     mkdir -p "$mount_point"
     if ! mount UUID="$uuid" "$mount_point"; then

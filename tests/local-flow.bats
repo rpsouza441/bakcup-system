@@ -29,13 +29,16 @@ teardown() {
 register_full_pipeline() {
     register_module preflight --script "${MODULES}/preflight.sh"
     register_module storage --depends preflight --script "${MODULES}/storage.sh"
+    register_module preflight-paths --depends storage --script "${MODULES}/preflight-paths.sh"
     register_module smart --depends preflight --dimension none --script "${MODULES}/smart.sh"
-    register_module cleanup-pre --depends storage --script "${MODULES}/cleanup-pre.sh"
-    register_module docker-stop --depends storage --dimension docker \
+    register_module cleanup-pre --depends preflight-paths --script "${MODULES}/cleanup-pre.sh"
+    register_module docker-stop --depends preflight-paths --dimension docker \
         --script "${MODULES}/docker-stop.sh"
     register_module rsync --depends "docker-stop cleanup-pre" --script "${MODULES}/rsync.sh"
     register_module docker-start --finalizer --dimension docker \
         --script "${MODULES}/docker-start.sh"
+    register_module email --finalizer --after-outcome --dimension none \
+        --script "${FIXTURES_DIR}/succeed.sh"
 }
 
 @test "a failing preflight skips the whole local flow but still restores Docker" {
@@ -48,12 +51,14 @@ register_full_pipeline() {
 
     [ "$(module_status preflight)" = "FAILED" ]
     [ "$(module_status storage)" = "SKIPPED" ]
+    [ "$(module_status preflight-paths)" = "SKIPPED" ]
     [ "$(module_status cleanup-pre)" = "SKIPPED" ]
     [ "$(module_status rsync)" = "SKIPPED" ]
     [ "$(module_reason rsync)" = "DEPENDENCY_FAILED" ]
 
     # The safety property from Phase 2 still holds.
     [ "$(module_status docker-start)" = "SUCCESS" ]
+    [ "$(module_status email)" = "SUCCESS" ]
     stub_is_running c1
 }
 
@@ -69,9 +74,45 @@ register_full_pipeline() {
     run_finalizers
 
     [ "$(module_status storage)" = "FAILED" ]
+    [ "$(module_status docker-stop)" = "SKIPPED" ]
     [ "$(module_status rsync)" = "SKIPPED" ]
     [ "$(module_status docker-start)" = "SUCCESS" ]
     stub_is_running c1
+}
+
+@test "an unmounted destination is mounted before post-storage validation" {
+    DEST_MOUNT="${TEST_TMP_DIR}/storage2"
+    export DATA_DEST="${DEST_MOUNT}/backup-system-v3"
+    mkdir -p "$DEST_MOUNT"
+    stub_disk "uuid-dest" "/dev/sdb1" "$DEST_MOUNT" 0
+    stub_config_storages "uuid-dest:${DEST_MOUNT}:storage2:1"
+    stub_free_space_gb 500
+    export STUB_DF_MOUNT_FROM_MOUNTED=1
+
+    register_full_pipeline
+    run_pipeline_modules
+    run_finalizers
+
+    [ "$(module_status preflight)" = "SUCCESS" ]
+    [ "$(module_status storage)" = "SUCCESS" ]
+    [ "$(module_status preflight-paths)" = "SUCCESS" ]
+    [ "$(module_status docker-stop)" = "SUCCESS" ]
+    [ "$(module_status rsync)" = "SUCCESS" ]
+}
+
+@test "invalid config fails before storage and still runs both finalizers" {
+    printf 'DATA_SOURCE="unterminated\n' > "$BACKUP_CONFIG"
+
+    register_full_pipeline
+    run_pipeline_modules
+    run_finalizers
+
+    [ "$(module_status preflight)" = "FAILED" ]
+    [ "$(module_status storage)" = "SKIPPED" ]
+    [ "$(module_status docker-stop)" = "SKIPPED" ]
+    [ "$(module_status docker-start)" = "SUCCESS" ]
+    [ "$(module_status email)" = "SUCCESS" ]
+    ! grep -Eq '^(blkid|fsck.ext4|mount )' "$STUB_CALL_LOG"
 }
 
 @test "a SMART alert never blocks the snapshot" {

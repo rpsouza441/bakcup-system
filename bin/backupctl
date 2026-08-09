@@ -83,10 +83,12 @@ EOF
 
     if command -v systemctl >/dev/null 2>&1; then
         systemctl daemon-reload || return 1
-        # Only the timer is restarted. Restarting backup.service here would
-        # start a backup as a side effect of changing its schedule.
-        systemctl restart backup.timer 2>/dev/null || \
-            echo "Note: backup.timer is not installed or not enabled yet"
+        # enable --now both persists the timer across reboots (creates the
+        # symlink in timers.target.wants/) AND starts it immediately.
+        # A plain "restart" only starts the timer for the current boot; if the
+        # unit was never enabled, a power-cycle or reboot loses the schedule.
+        systemctl enable --now backup.timer 2>/dev/null || \
+            echo "Note: backup.timer could not be enabled"
     fi
 
     echo "SCHEDULE_APPLIED"
